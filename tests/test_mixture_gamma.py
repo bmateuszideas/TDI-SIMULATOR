@@ -1,4 +1,5 @@
 """Tests for the burned-gas mixture gamma(T,x) model (TODO.md Faza 2.B.1)."""
+
 import unittest
 
 from virtual_tdi.models import SimulationConfig

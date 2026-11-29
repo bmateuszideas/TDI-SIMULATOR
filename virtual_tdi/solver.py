@@ -16,9 +16,11 @@ from ._numpy_compat import trapezoid
 
 DEG2RAD = pi / 180.0
 
+
 def _mean_wall_temp_k(cfg: SimulationConfig) -> float:
     ht = cfg.heat_transfer
     return (ht.head_temp_k + ht.piston_temp_k + ht.liner_temp_k) / 3.0
+
 
 @dataclass(frozen=True)
 class SimulationResult:
@@ -32,6 +34,7 @@ class SimulationResult:
     gamma: np.ndarray
     metrics: dict[str, Any]
 
+
 def _rk4_step_pressure(
     theta_rad: float,
     pressure_pa: float,
@@ -44,6 +47,7 @@ def _rk4_step_pressure(
     k3 = deriv(theta_rad + 0.5 * step_rad, pressure_pa + 0.5 * step_rad * k2)
     k4 = deriv(theta_rad + step_rad, pressure_pa + step_rad * k3)
     return pressure_pa + (step_rad / 6.0) * (k1 + 2 * k2 + 2 * k3 + k4)
+
 
 def simulate_closed_cycle(
     geom: EngineGeometry,
@@ -80,6 +84,9 @@ def simulate_closed_cycle(
     pressure[0] = cfg.intake_pressure_pa
     temperature[0] = cfg.intake_temp_k
     runtime = CombustionScheduleRuntime()
+    # Numerical-health flag surfaced in metrics (issue #26 B7): the RK4 pressure
+    # floor below used to silently mask solver blow-ups.
+    pressure_clamped = [False]
 
     def deriv(theta_r: float, p_pa: float) -> float:
         geom_res = geometry_at_theta(geom, theta_r)
@@ -126,6 +133,8 @@ def simulate_closed_cycle(
         )
 
         p_next = _rk4_step_pressure(theta_rad[i - 1], pressure[i - 1], step_rad=cfg.step_deg * DEG2RAD, deriv=deriv)
+        if p_next < 1e3:
+            pressure_clamped[0] = True
         pressure[i] = max(1e3, p_next)
 
         geom_res = geometry_at_theta(geom, theta_rad[i])
@@ -146,14 +155,17 @@ def simulate_closed_cycle(
         )
 
         # Store energy rates per degree for reporting (more human-friendly).
-        dq_comb[i] = heat_release_rate_dq_dtheta(
-            theta_rad[i],
-            fuel=fuel,
-            q_total_j=q_total_j,
-            schedule=schedule,
-            cfg=cfg.combustion,
-            runtime=runtime,
-        ) * DEG2RAD
+        dq_comb[i] = (
+            heat_release_rate_dq_dtheta(
+                theta_rad[i],
+                fuel=fuel,
+                q_total_j=q_total_j,
+                schedule=schedule,
+                cfg=cfg.combustion,
+                runtime=runtime,
+            )
+            * DEG2RAD
+        )
 
         h = h_woschni_simplified_w_per_m2_k(
             bore_m=geom.bore_m,
@@ -191,6 +203,7 @@ def simulate_closed_cycle(
         "imep_pa": imep_pa,
         "indicated_torque_nm": indicated_torque_nm,
         "brake_torque_nm_est": brake_torque_nm,
+        "pressure_clamped": pressure_clamped[0],
     }
 
     return SimulationResult(
@@ -204,6 +217,7 @@ def simulate_closed_cycle(
         gamma=gamma,
         metrics=metrics,
     )
+
 
 def simulate_closed_cycle_scipy(
     geom: EngineGeometry,
@@ -257,7 +271,6 @@ def simulate_closed_cycle_scipy(
         V = geo.volume_m3
         rho = mass_kg / max(1e-12, V)
         P = gas.pressure_from_rhoT(rho, T, cfg)
-        g = gas.gamma(T, cfg, pressure_pa=P)
         cv = gas.cv(T, cfg, pressure_pa=P)
 
         dq_comb_dtheta = heat_release_rate_dq_dtheta(
@@ -341,14 +354,17 @@ def simulate_closed_cycle_scipy(
         P = gas.pressure_from_rhoT(rho, float(T_grid[i]), cfg)
         pressure[i] = P
         gamma[i] = gas.gamma(float(T_grid[i]), cfg, pressure_pa=P)
-        dq_comb[i] = heat_release_rate_dq_dtheta(
-            tr,
-            fuel=fuel,
-            q_total_j=q_total_j,
-            schedule=schedule,
-            cfg=cfg.combustion,
-            runtime=runtime,
-        ) * DEG2RAD
+        dq_comb[i] = (
+            heat_release_rate_dq_dtheta(
+                tr,
+                fuel=fuel,
+                q_total_j=q_total_j,
+                schedule=schedule,
+                cfg=cfg.combustion,
+                runtime=runtime,
+            )
+            * DEG2RAD
+        )
         h = h_woschni_simplified_w_per_m2_k(
             bore_m=geom.bore_m,
             pressure_pa=P,

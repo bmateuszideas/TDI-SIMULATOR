@@ -5,9 +5,9 @@ These do not assert calibrated absolute values (that is the job of
 IMEP grows with fuel dose, peak pressure grows with fuel dose, BSFC
 at part load is above the full-load island, exhaust temp grows with load.
 """
+
 import unittest
 
-from virtual_tdi.models import Fuel
 from virtual_tdi.full_cycle import BoundaryConditions, FullCycleConfig, simulate_full_cycle
 from virtual_tdi.geometry import EngineGeometry
 from virtual_tdi.models import Fuel, InjectionSchedule, SimulationConfig

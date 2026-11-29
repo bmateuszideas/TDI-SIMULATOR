@@ -65,9 +65,7 @@ class BuildCliArgsTest(unittest.TestCase):
         self.assertEqual(cmd[:2], ["--mode", "closed"])
 
     def test_mode_transient(self):
-        cmd = build_cli_args(
-            _settings(mode="transient", rpm_start="800", rpm_target="1500", load_torque_nm="60")
-        )
+        cmd = build_cli_args(_settings(mode="transient", rpm_start="800", rpm_target="1500", load_torque_nm="60"))
         self.assertEqual(cmd[:2], ["--mode", "transient"])
         self.assertIn("--rpm-start", cmd)
         self.assertIn("--load-torque-nm", cmd)
@@ -152,7 +150,9 @@ class BuildCliArgsTest(unittest.TestCase):
 
     def test_transient_result_parses_through_cli_argparser(self):
         cmd = build_cli_args(
-            _settings(mode="transient", rpm="1500", rpm_start="800", rpm_target="1500", load_torque_nm="60", turbo_tau_s="0.9")
+            _settings(
+                mode="transient", rpm="1500", rpm_start="800", rpm_target="1500", load_torque_nm="60", turbo_tau_s="0.9"
+            )
         )
         args = CLI_PARSER.parse_args(cmd)
         self.assertEqual(args.mode, "transient")
@@ -169,7 +169,17 @@ class BuildCliArgsTest(unittest.TestCase):
             expected = SETTINGS_DEFAULTS().get(name)
             if expected is None or isinstance(expected, str):
                 continue
-            if name in ("engine_config", "n146_map", "soi_map", "valve_table", "smoke_map", "egr_map", "boost_map", "vp37_cam", "out"):
+            if name in (
+                "engine_config",
+                "n146_map",
+                "soi_map",
+                "valve_table",
+                "smoke_map",
+                "egr_map",
+                "boost_map",
+                "vp37_cam",
+                "out",
+            ):
                 continue
             self.assertEqual(value, expected, f"mismatch for {name}")
 
@@ -197,11 +207,7 @@ class SettingsJsonTest(unittest.TestCase):
 
 class SpecCoverageTest(unittest.TestCase):
     def test_every_cli_argument_has_a_spec(self):
-        spec_names = {
-            spec["name"]
-            for specs in SETTING_SPECS.values()
-            for spec in specs
-        }
+        spec_names = {spec["name"] for specs in SETTING_SPECS.values() for spec in specs}
         spec_names.add("mode")
         for action in CLI_PARSER._actions:
             if action.dest in ("help",):
@@ -213,11 +219,7 @@ class SpecCoverageTest(unittest.TestCase):
             )
 
     def test_spec_names_exist_in_cli(self):
-        spec_names = {
-            spec["name"]
-            for specs in SETTING_SPECS.values()
-            for spec in specs
-        }
+        spec_names = {spec["name"] for specs in SETTING_SPECS.values() for spec in specs}
         cli_dests = {a.dest for a in CLI_PARSER._actions if a.dest != "help"}
         self.assertTrue(spec_names <= cli_dests)
 

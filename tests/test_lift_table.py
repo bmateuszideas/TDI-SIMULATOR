@@ -89,7 +89,7 @@ class TestLiftTable(unittest.TestCase):
         # For Cylinder 1, the exhaust valve starts lifting just after 158.5 deg
         self.assertLess(self.table.lift_m(158.0, cylinder=1, valve="exhaust"), 2e-5)
         self.assertGreater(self.table.lift_m(158.5, cylinder=1, valve="exhaust"), 0.0)
-        
+
         # And it closes around 360.2 deg
         self.assertGreater(self.table.lift_m(360.2, cylinder=1, valve="exhaust"), 0.0)
         self.assertLess(self.table.lift_m(361.0, cylinder=1, valve="exhaust"), 5e-4)

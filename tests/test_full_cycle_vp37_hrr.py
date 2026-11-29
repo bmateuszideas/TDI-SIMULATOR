@@ -44,7 +44,9 @@ class TestFullCycleVP37HRR(unittest.TestCase):
             rpm=1500.0,
             step_deg=2.0,
             cycles=1,
-            boundaries=BoundaryConditions(intake_pressure_pa=1.0e5, intake_temp_k=300.0, exhaust_pressure_pa=1.15e5, exhaust_temp_k=800.0),
+            boundaries=BoundaryConditions(
+                intake_pressure_pa=1.0e5, intake_temp_k=300.0, exhaust_pressure_pa=1.15e5, exhaust_temp_k=800.0
+            ),
             fuel_mg_per_cycle_per_cyl=20.0,
             models=models,
             vp37_cam_profile=cam,

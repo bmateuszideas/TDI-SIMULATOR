@@ -13,6 +13,7 @@ Typical values for a 1990s ALH EDC:
 - EGT (thermocouple): tau ~ 0.5-1.5 s (dominant lag, e.g. slowdown relay).
 - RPM: measured from crank wheel over ~0.25 rev; tau ~ 10-30 ms.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -23,23 +24,21 @@ import numpy as np
 @dataclass(frozen=True)
 class SensorConfig:
     name: str
-    tau_s: float = 0.05          # first-order lag time constant
-    delay_s: float = 0.0         # transport/sample delay
-    bias: float = 0.0            # constant offset (e.g. sensor calibration)
-    noise_std: float = 0.0       # Gaussian noise sigma (same units as signal)
+    tau_s: float = 0.05  # first-order lag time constant
+    delay_s: float = 0.0  # transport/sample delay
+    bias: float = 0.0  # constant offset (e.g. sensor calibration)
+    noise_std: float = 0.0  # Gaussian noise sigma (same units as signal)
     init_value: float | None = None
 
 
 class SensorModel:
     """First-order lag + delay + bias/noise perception of one signal."""
 
-    def __init__(self, config: SensorConfig, *, dt_s: float,
-                 seed: int | None = None):
+    def __init__(self, config: SensorConfig, *, dt_s: float, seed: int | None = None):
         self.cfg = config
         self.dt_s = float(dt_s)
         self._rng = np.random.default_rng(seed)
-        self._state = (float(config.init_value) if config.init_value is not None
-                       else 0.0)
+        self._state = float(config.init_value) if config.init_value is not None else 0.0
         self._delay_buffer: list[float] = []
         n_delay = int(round(config.delay_s / max(1e-9, self.dt_s)))
         self._delay_n = max(0, n_delay)
@@ -67,12 +66,10 @@ class SensorModel:
 @dataclass(frozen=True)
 class PerceptionConfig:
     """Perception layer for the sensors used by the transient governor."""
-    rpm: SensorConfig = SensorConfig(name="rpm", tau_s=0.02, delay_s=0.02,
-                                     noise_std=2.0)          # rpm
-    map_kpa: SensorConfig = SensorConfig(name="map", tau_s=0.01, delay_s=0.01,
-                                         noise_std=1.5)       # kPa
-    egt_k: SensorConfig = SensorConfig(name="egt", tau_s=1.0, delay_s=0.1,
-                                       noise_std=5.0)          # K
+
+    rpm: SensorConfig = SensorConfig(name="rpm", tau_s=0.02, delay_s=0.02, noise_std=2.0)  # rpm
+    map_kpa: SensorConfig = SensorConfig(name="map", tau_s=0.01, delay_s=0.01, noise_std=1.5)  # kPa
+    egt_k: SensorConfig = SensorConfig(name="egt", tau_s=1.0, delay_s=0.1, noise_std=5.0)  # K
     enabled: bool = False
 
 
@@ -86,5 +83,4 @@ class PerceptionLayer:
         self.egt_k = SensorModel(config.egt_k, dt_s=dt_s, seed=seed + 2)
 
     def perceive(self, *, rpm: float, map_kpa: float, egt_k: float):
-        return (self.rpm.step(rpm), self.map_kpa.step(map_kpa),
-                self.egt_k.step(egt_k))
+        return (self.rpm.step(rpm), self.map_kpa.step(map_kpa), self.egt_k.step(egt_k))

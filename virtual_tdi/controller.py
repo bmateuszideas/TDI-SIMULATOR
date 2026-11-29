@@ -57,4 +57,3 @@ def solve_monotone_bisect(
             else:
                 hi = mid
     return SolveResult(value=0.5 * (lo + hi), iterations=max_iter, converged=False)
-

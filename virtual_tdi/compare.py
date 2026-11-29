@@ -4,6 +4,7 @@ Runs the same operating point across hardware/calibration variants and
 prints a side-by-side metric table - the "what happens if I fit different
 nozzles / more boost / other timing" workflow.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -14,14 +15,19 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 METRICS_OF_INTEREST = [
-    "brake_torque_nm_est", "brake_power_kw_est", "imep_bar",
-    "peak_pressure_pa", "bsfc_g_per_kwh", "t_exhaust_mean_k",
-    "p_intake_mean_pa", "duration_main_deg", "turbo_shaft_rpm",
+    "brake_torque_nm_est",
+    "brake_power_kw_est",
+    "imep_bar",
+    "peak_pressure_pa",
+    "bsfc_g_per_kwh",
+    "t_exhaust_mean_k",
+    "p_intake_mean_pa",
+    "duration_main_deg",
+    "turbo_shaft_rpm",
 ]
 
 
-def run_variant(name: str, extra_args: list[str], out_dir: Path,
-                base_cmd: list[str]) -> dict[str, float | None]:
+def run_variant(name: str, extra_args: list[str], out_dir: Path, base_cmd: list[str]) -> dict[str, float | None]:
     cmd = base_cmd + extra_args + ["--out", str(out_dir), "--no-plot"]
     proc = subprocess.run(cmd, cwd=str(ROOT), capture_output=True, text=True)
     if proc.returncode != 0:
@@ -44,7 +50,8 @@ def main(argv: list[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(
         description="Compare hardware/calibration variants at one operating point "
-                    "(tuner what-if workflow, TODO.md project goal A)")
+        "(tuner what-if workflow, TODO.md project goal A)"
+    )
     parser.add_argument("--rpm", type=float, default=1900.0)
     parser.add_argument("--fuel-mg", type=float, default=36.0)
     parser.add_argument("--cycles", type=int, default=2)
@@ -52,15 +59,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-turbo", dest="turbo", action="store_false")
     parser.add_argument("--turbo-iters", type=int, default=12)
     parser.add_argument(
-        "--variant", action="append", required=True,
+        "--variant",
+        action="append",
+        required=True,
         metavar="NAME[:nozzle-diameter=0.205|soi-offset=-2|boost-bar=1.8|fuel-mg=30]",
         help="Variant spec: name[:key=value|key=value...]. "
-             "Hardware/calibration: nozzle-diameter, nozzle-holes, soi-offset, "
-             "boost-bar (p-intake), fuel-mg, nozzle-worn (=cd 0.55). "
-             "Fault injection (physical reaction to the fault): "
-             "egr-stuck-open[=frac], egr-off, boost-leak=frac, "
-             "maf-underread[=frac]. NOTE: at a fixed commanded IQ a nozzle "
-             "change alters rate/phasing, not fuel mass - small by design.")
+        "Hardware/calibration: nozzle-diameter, nozzle-holes, soi-offset, "
+        "boost-bar (p-intake), fuel-mg, nozzle-worn (=cd 0.55). "
+        "Fault injection (physical reaction to the fault): "
+        "egr-stuck-open[=frac], egr-off, boost-leak=frac, "
+        "maf-underread[=frac]. NOTE: at a fixed commanded IQ a nozzle "
+        "change alters rate/phasing, not fuel mass - small by design.",
+    )
     parser.add_argument("--workdir", type=Path, default=None)
     args = parser.parse_args(argv)
 
@@ -68,17 +78,30 @@ def main(argv: list[str] | None = None) -> int:
     workdir.mkdir(parents=True, exist_ok=True)
 
     base_cmd = [
-        sys.executable, "-m", "virtual_tdi", "--mode", "full",
-        "--rpm", str(args.rpm), "--fuel", "diesel",
-        "--cycles", str(args.cycles),
-        "--thermo-backend", "simple", "--integrator", "rk4",
+        sys.executable,
+        "-m",
+        "virtual_tdi",
+        "--mode",
+        "full",
+        "--rpm",
+        str(args.rpm),
+        "--fuel",
+        "diesel",
+        "--cycles",
+        str(args.cycles),
+        "--thermo-backend",
+        "simple",
+        "--integrator",
+        "rk4",
         # Physical injection path so nozzle variants actually change physics
         # (default wiebe/vp37_main ignores --nozzle-diameter-mm).
-        "--hrr-model", "hydraulic_profile", "--duration-model", "auto",
+        "--hrr-model",
+        "hydraulic_profile",
+        "--duration-model",
+        "auto",
     ]
     if args.turbo:
-        base_cmd += ["--turbo", "--turbo-iters", str(args.turbo_iters),
-                     "--turbo-relax", "0.6", "--turbo-pr-max", "2.0"]
+        base_cmd += ["--turbo", "--turbo-iters", str(args.turbo_iters), "--turbo-relax", "0.6", "--turbo-pr-max", "2.0"]
 
     results: dict[str, dict] = {}
     for spec in args.variant:
@@ -137,10 +160,7 @@ def main(argv: list[str] | None = None) -> int:
     fmt = "  ".join(f"{{:<{w}}}" for w in widths)
     print(fmt.format(*header))
     for name, metrics in results.items():
-        row = [name] + [
-            "n/a" if metrics.get(m) is None else f"{metrics[m]:.2f}"
-            for m in METRICS_OF_INTEREST
-        ]
+        row = [name] + ["n/a" if metrics.get(m) is None else f"{metrics[m]:.2f}" for m in METRICS_OF_INTEREST]
         print(fmt.format(*row))
     return 0
 

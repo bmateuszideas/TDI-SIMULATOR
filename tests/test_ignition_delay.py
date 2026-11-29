@@ -18,16 +18,21 @@ class TestIgnitionDelay(unittest.TestCase):
     def test_arrhenius_delay_magnitudes(self):
         rpm = 1500.0
         cases = [
-            (60e5, 800.0, 4.6),   # healthy main-injection conditions
+            (60e5, 800.0, 4.6),  # healthy main-injection conditions
             (35e5, 650.0, 59.0),  # cold pilot: uncapped blow-up territory
             (30e5, 600.0, 168.0),
         ]
         for p, t, expected in cases:
-            tau = ignition_delay_seconds_arrhenius(
-                p, t, a=5.0e-6, n=1.0, ea_j_per_mol=5.8e4
-            )
+            tau = ignition_delay_seconds_arrhenius(p, t, a=5.0e-6, n=1.0, ea_j_per_mol=5.8e4)
             deg = tau * omega_rad_per_s(rpm) * 180.0 / np.pi
             self.assertAlmostEqual(deg, expected, delta=expected * 0.05)
+
+    def test_arrhenius_no_overflow_at_very_low_temperature(self):
+        # Issue #26 B2: math.exp used to raise OverflowError for T < ~10 K.
+        for t in (10.0, 5.0, 1.0):
+            tau = ignition_delay_seconds_arrhenius(3.0e6, t, a=5.0e-6, n=1.0, ea_j_per_mol=6.2e4)
+            self.assertTrue(np.isfinite(tau))
+            self.assertGreater(tau, 0.0)
 
     def test_cap_clamps_and_flags(self):
         cfg = SimulationConfig(rpm=1500.0)

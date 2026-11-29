@@ -182,9 +182,7 @@ class TestTransientStability(unittest.TestCase):
         self.assertGreater(mean_rpm, 1450.0)
         self.assertLess(mean_rpm, 1550.0)
         # No bang-bang: IQ changes are bounded in the settling window.
-        deltas = [
-            abs(tail[i + 1].fuel_mg - tail[i].fuel_mg) for i in range(len(tail) - 1)
-        ]
+        deltas = [abs(tail[i + 1].fuel_mg - tail[i].fuel_mg) for i in range(len(tail) - 1)]
         self.assertLess(max(deltas), 5.0)
         # Engine carries the load: brake torque matches 80 Nm within tolerance.
         # With calibrated FMEP (B=0.12, C=0.02, TODO.md Faza 1) the governor
@@ -196,6 +194,7 @@ class TestTransientStability(unittest.TestCase):
 class TestPerceptionStability(unittest.TestCase):
     def test_governor_stable_with_perceived_rpm(self):
         from virtual_tdi.perception import PerceptionConfig
+
         cfg = TransientConfig(
             t_end_s=6.0,
             dt_s=0.1,

@@ -5,7 +5,6 @@ from .dataset import main as dataset_main
 from .validation import main as validation_main
 from .compare import main as compare_main
 
-
 if __name__ == "__main__":
     if len(sys.argv) >= 2 and sys.argv[1] == "dataset":
         raise SystemExit(dataset_main(sys.argv[2:]))

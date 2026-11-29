@@ -13,7 +13,9 @@ class VP37LineModel:
     line_length_m: float = 0.40
 
 
-def apply_hydraulic_delay(schedule: InjectionSchedule, *, fuel: Fuel, rpm: float, model: VP37LineModel) -> InjectionSchedule:
+def apply_hydraulic_delay(
+    schedule: InjectionSchedule, *, fuel: Fuel, rpm: float, model: VP37LineModel
+) -> InjectionSchedule:
     if model.line_length_m <= 0.0:
         return schedule
     c = sqrt(max(1.0, fuel.bulk_modulus_pa) / max(1e-9, fuel.density_kg_per_m3))
@@ -28,4 +30,3 @@ def apply_hydraulic_delay(schedule: InjectionSchedule, *, fuel: Fuel, rpm: float
         wiebe_m_pilot=schedule.wiebe_m_pilot,
         wiebe_m_main=schedule.wiebe_m_main,
     )
-

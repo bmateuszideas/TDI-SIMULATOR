@@ -5,6 +5,7 @@ and provides bilinear interpolation over speed lines and pressure ratio
 grids, with clipping to the mapped envelope. Replaces fixed efficiency
 assumptions in the quasi-steady power balance used by coupled.py.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -19,12 +20,12 @@ DEFAULT_MAP_PATH = ROOT / "validation" / "turbo_map_gt1749v.yaml"
 
 @dataclass(frozen=True)
 class TurboMapModel:
-    speed_rpm: np.ndarray            # (n_speed,)
-    pr_grid: np.ndarray             # (n_pr,)
-    mass_kg_s: np.ndarray           # (n_speed, n_pr) corrected mass flow
-    eff_map: np.ndarray             # (n_speed, n_pr) isentropic efficiency
-    t_er_grid: np.ndarray           # (n_er,) turbine expansion ratios
-    t_eff: np.ndarray               # (n_er,) turbine efficiency
+    speed_rpm: np.ndarray  # (n_speed,)
+    pr_grid: np.ndarray  # (n_pr,)
+    mass_kg_s: np.ndarray  # (n_speed, n_pr) corrected mass flow
+    eff_map: np.ndarray  # (n_speed, n_pr) isentropic efficiency
+    t_er_grid: np.ndarray  # (n_er,) turbine expansion ratios
+    t_eff: np.ndarray  # (n_er,) turbine efficiency
     t_mdot_factor: float
 
     @staticmethod
@@ -42,12 +43,16 @@ class TurboMapModel:
         if mass.shape != (len(speed), len(pr)) or eff.shape != (len(speed), len(pr)):
             raise ValueError(f"Turbo map shape mismatch in {p}: {mass.shape}/{eff.shape}")
         return TurboMapModel(
-            speed_rpm=speed, pr_grid=pr, mass_kg_s=mass, eff_map=eff,
-            t_er_grid=tgrid, t_eff=teff, t_mdot_factor=tmf,
+            speed_rpm=speed,
+            pr_grid=pr,
+            mass_kg_s=mass,
+            eff_map=eff,
+            t_er_grid=tgrid,
+            t_eff=teff,
+            t_mdot_factor=tmf,
         )
 
-    def _bilinear(self, grid_x: np.ndarray, grid_y: np.ndarray, values: np.ndarray,
-                  x: float, y: float) -> float:
+    def _bilinear(self, grid_x: np.ndarray, grid_y: np.ndarray, values: np.ndarray, x: float, y: float) -> float:
         """Bilinear interpolation with clipping to the mapped envelope."""
         x_c = float(np.clip(x, grid_x[0], grid_x[-1]))
         y_c = float(np.clip(y, grid_y[0], grid_y[-1]))
@@ -63,17 +68,14 @@ class TurboMapModel:
         v01 = values[i - 1, j]
         v10 = values[i, j - 1]
         v11 = values[i, j]
-        return float((1 - tx) * (1 - ty) * v00 + (1 - tx) * ty * v01
-                     + tx * (1 - ty) * v10 + tx * ty * v11)
+        return float((1 - tx) * (1 - ty) * v00 + (1 - tx) * ty * v01 + tx * (1 - ty) * v10 + tx * ty * v11)
 
     def compressor_efficiency(self, speed_rpm: float, pr: float) -> float:
-        return self._bilinear(self.speed_rpm, self.pr_grid, self.eff_map,
-                              speed_rpm, pr)
+        return self._bilinear(self.speed_rpm, self.pr_grid, self.eff_map, speed_rpm, pr)
 
     def compressor_mass_kg_s(self, speed_rpm: float, pr: float) -> float:
         """Corrected mass flow through the compressor at (speed, PR)."""
-        return self._bilinear(self.speed_rpm, self.pr_grid, self.mass_kg_s,
-                              speed_rpm, pr)
+        return self._bilinear(self.speed_rpm, self.pr_grid, self.mass_kg_s, speed_rpm, pr)
 
     def turbine_efficiency(self, er: float) -> float:
         er_c = float(np.clip(er, self.t_er_grid[0], self.t_er_grid[-1]))
@@ -85,20 +87,32 @@ class TurboMapModel:
         speed_factor = 0.8 + 0.2 * float(np.clip(speed_rpm, 0.0, 210000.0)) / 210000.0
         return self.t_mdot_factor * er_c * speed_factor
 
-    def compressor_power_w(self, speed_rpm: float, pr: float, m_air_kg_s: float,
-                           t_in_k: float = 300.0, cp_j_per_kg_k: float = 1005.0,
-                           gamma: float = 1.4) -> float:
+    def compressor_power_w(
+        self,
+        speed_rpm: float,
+        pr: float,
+        m_air_kg_s: float,
+        t_in_k: float = 300.0,
+        cp_j_per_kg_k: float = 1005.0,
+        gamma: float = 1.4,
+    ) -> float:
         """Shaft power absorbed by the compressor (W), efficiency from the map."""
         eff = max(0.1, self.compressor_efficiency(speed_rpm, pr))
         g = max(1.05, gamma)
         temp = (g - 1.0) / g
-        work_isentropic = m_air_kg_s * cp_j_per_kg_k * t_in_k * (pr ** temp - 1.0)
+        work_isentropic = m_air_kg_s * cp_j_per_kg_k * t_in_k * (pr**temp - 1.0)
         return float(work_isentropic / eff)
 
-    def turbine_power_w(self, er: float, speed_rpm: float, t_turbine_in_k: float,
-                       p_out_pa: float = 1.0e5, cp_j_per_kg_k: float = 1100.0,
-                       gamma: float = 1.33,
-                       mdot_exhaust_kg_s: float | None = None) -> float:
+    def turbine_power_w(
+        self,
+        er: float,
+        speed_rpm: float,
+        t_turbine_in_k: float,
+        p_out_pa: float = 1.0e5,
+        cp_j_per_kg_k: float = 1100.0,
+        gamma: float = 1.33,
+        mdot_exhaust_kg_s: float | None = None,
+    ) -> float:
         """Shaft power delivered by the turbine (W), efficiency from the map.
 
         If mdot_exhaust_kg_s is given (mass conservation: exhaust out of the
@@ -106,12 +120,10 @@ class TurboMapModel:
         the factor stays as fallback for map-only evaluation.
         """
         eff = max(0.1, self.turbine_efficiency(er))
-        mdot = (mdot_exhaust_kg_s if mdot_exhaust_kg_s is not None
-                else self.turbine_mass_kg_s(er, speed_rpm))
+        mdot = mdot_exhaust_kg_s if mdot_exhaust_kg_s is not None else self.turbine_mass_kg_s(er, speed_rpm)
         g = max(1.05, gamma)
         temp = (g - 1.0) / g
-        work_isentropic = (mdot * cp_j_per_kg_k * t_turbine_in_k
-                           * (1.0 - er ** (-temp)))
+        work_isentropic = mdot * cp_j_per_kg_k * t_turbine_in_k * (1.0 - er ** (-temp))
         return float(work_isentropic * eff)
 
 
@@ -153,7 +165,7 @@ def shaft_dynamics_step(
             hi = mid
         else:
             lo = mid
-    pr_eq = 0.5 * (lo + hi)          # PR the map would hold at this speed
+    pr_eq = 0.5 * (lo + hi)  # PR the map would hold at this speed
     if vnt_er_command is not None:
         # 2.C.2: closed-loop PID boost control commands the VNT ER directly.
         er = max(1.0, float(vnt_er_command))
@@ -162,7 +174,10 @@ def shaft_dynamics_step(
         er = max(1.0, 1.05 + 1.55 * vnt_gain)
     p_comp_w = turbo_map.compressor_power_w(shaft_rpm, pr, m_air_kg_s)
     p_turb_w = turbo_map.turbine_power_w(
-        er, shaft_rpm, t_exhaust_k, p_out_pa=p_amb_pa,
+        er,
+        shaft_rpm,
+        t_exhaust_k,
+        p_out_pa=p_amb_pa,
         mdot_exhaust_kg_s=m_exhaust_kg_s,
     )
     omega = max(1.0, shaft_rpm * 2.0 * np.pi / 60.0)

@@ -15,8 +15,8 @@ from .config_loader import (
     create_valve_flow_from_config,
 )
 from .controller import solve_monotone_bisect
-from .coupled import simulate_coupled_turbo, simulate_coupled_turbo_map
-from .edc_maps import BoostTargetMap2D, EGRMafTargetMap2D, SmokeLimiterMap2D
+from .coupled import simulate_coupled_turbo_map
+from .edc_maps import BoostTargetMap2D, EGRMafTargetMap2D, SmokeLimiterMap2D, derive_ecu_limits
 from .full_cycle import FullCycleConfig, simulate_full_cycle
 from .hydraulics import NozzleConfig, VP37HydraulicConfig, NeedleConfig, estimate_pilot_ratio
 from .injection import InjectionLineConfig, solve_injection_hydraulics
@@ -35,7 +35,6 @@ from .models import (
 from .n146_map import N146VoltageMap2D
 from .soi_map import SOIMap2D
 from .solver import simulate_closed_cycle
-from .turbo import TurboConfig
 from .valvetrain import ValveFlow, ValveTiming
 from .vp37 import VP37LineModel, apply_hydraulic_delay
 from .vp37_cam import VP37CamProfile
@@ -83,15 +82,21 @@ def _make_argparser() -> argparse.ArgumentParser:
         default=None,
         help="If set (full-cycle), uses N146 map to derive IQ (fuel mg/stroke) from voltage [mV].",
     )
-    p.add_argument("--target-brake-kw", type=float, default=None, help="Full-cycle only: solve fuel-mg for target brake power [kW]")
+    p.add_argument(
+        "--target-brake-kw", type=float, default=None, help="Full-cycle only: solve fuel-mg for target brake power [kW]"
+    )
     p.add_argument("--fuel-mg-min", type=float, default=1.0, help="Target solve: minimum fuel mg")
     p.add_argument("--fuel-mg-max", type=float, default=80.0, help="Target solve: maximum fuel mg")
     p.add_argument("--target-tol-kw", type=float, default=0.2, help="Target solve: tolerance [kW]")
     p.add_argument("--step-deg", type=float, default=0.1)
     p.add_argument("--cycles", type=int, default=3, help="Full-cycle only: number of cycles to converge")
-    p.add_argument("--p-intake-bar", type=float, default=1.00, help="Full-cycle only: initial intake pressure abs [bar]")
+    p.add_argument(
+        "--p-intake-bar", type=float, default=1.00, help="Full-cycle only: initial intake pressure abs [bar]"
+    )
     p.add_argument("--t-intake-k", type=float, default=300.0, help="Full-cycle only: initial intake temperature [K]")
-    p.add_argument("--p-exhaust-bar", type=float, default=1.15, help="Full-cycle only: initial exhaust pressure abs [bar]")
+    p.add_argument(
+        "--p-exhaust-bar", type=float, default=1.15, help="Full-cycle only: initial exhaust pressure abs [bar]"
+    )
     p.add_argument("--t-exhaust-k", type=float, default=800.0, help="Full-cycle only: initial exhaust temperature [K]")
     p.add_argument(
         "--fmep-a-bar",
@@ -102,14 +107,14 @@ def _make_argparser() -> argparse.ArgumentParser:
     p.add_argument(
         "--fmep-b-bar-per-krpm",
         type=float,
-        default=0.0,
-        help="Brake loss model: FMEP B coefficient [bar/krpm].",
+        default=0.12,
+        help="Brake loss model: FMEP B coefficient [bar/krpm] (default matches SimulationConfig).",
     )
     p.add_argument(
         "--fmep-c-bar-per-bar",
         type=float,
-        default=0.0,
-        help="Brake loss model: FMEP C coefficient [bar/bar] using peak cylinder pressure.",
+        default=0.02,
+        help="Brake loss model: FMEP C coefficient [bar/bar] using peak cylinder pressure (default matches SimulationConfig).",
     )
     p.add_argument(
         "--fmep-bar",
@@ -122,21 +127,20 @@ def _make_argparser() -> argparse.ArgumentParser:
         type=float,
         default=None,
         help="Override intake manifold EGR fraction (0..1). Fault injection: "
-             "egr-stuck-open ~= 0.3, factory idle ~0.07-0.3.",
+        "egr-stuck-open ~= 0.3, factory idle ~0.07-0.3.",
     )
     p.add_argument(
         "--boost-leak-frac",
         type=float,
         default=0.0,
         help="Boost leak: fraction of intake pressure lost to atmosphere "
-             "(physical pressure drop; 0.1 = ~10%% leak).",
+        "(physical pressure drop; 0.1 = ~10%% leak).",
     )
     p.add_argument(
         "--maf-underread-frac",
         type=float,
         default=0.0,
-        help="MAF sensor underread fraction (0..1): the ECU smoke-limits IQ "
-             "on the (wrong, low) airflow reading.",
+        help="MAF sensor underread fraction (0..1): the ECU smoke-limits IQ " "on the (wrong, low) airflow reading.",
     )
     p.add_argument(
         "--wall-temp-head-k",
@@ -269,10 +273,14 @@ def _make_argparser() -> argparse.ArgumentParser:
     )
     p.add_argument("--ignition-delay-deg", type=float, default=5.0, help="Fixed ignition delay (deg).")
     strict_group = p.add_mutually_exclusive_group()
-    strict_group.add_argument("--strict-backends", dest="strict_backends", action="store_true", help="Require heavy backends (default).")
-    strict_group.add_argument("--no-strict-backends", dest="strict_backends", action="store_false", help="Allow fallback to simple models.")
+    strict_group.add_argument(
+        "--strict-backends", dest="strict_backends", action="store_true", help="Require heavy backends (default)."
+    )
+    strict_group.add_argument(
+        "--no-strict-backends", dest="strict_backends", action="store_false", help="Allow fallback to simple models."
+    )
     p.set_defaults(strict_backends=True)
-    p.add_argument("--integrator", choices=["rk4", "scipy"], default="rk4") # Changed default to rk4
+    p.add_argument("--integrator", choices=["rk4", "scipy"], default="rk4")  # Changed default to rk4
     p.add_argument("--scipy-method", type=str, default="Radau")
     p.add_argument("--scipy-rtol", type=float, default=1.0e-7)
     p.add_argument("--scipy-atol", type=float, default=1.0e-9)
@@ -294,10 +302,16 @@ def _make_argparser() -> argparse.ArgumentParser:
     p.add_argument("--transient-end-s", type=float, default=10.0, help="Transient only: end time [s].")
     p.add_argument("--transient-dt-s", type=float, default=0.1, help="Transient only: time step [s].")
     p.add_argument("--rpm-start", type=float, default=None, help="Transient only: initial engine speed [rpm].")
-    p.add_argument("--rpm-target", type=float, default=None, help="Transient only: target engine speed [rpm] (constant).")
+    p.add_argument(
+        "--rpm-target", type=float, default=None, help="Transient only: target engine speed [rpm] (constant)."
+    )
     p.add_argument("--load-torque-nm", type=float, default=0.0, help="Transient only: constant load torque [Nm].")
-    p.add_argument("--load-step-s", type=float, default=None, help="Transient only: apply load torque after this time [s].")
-    p.add_argument("--inertia-kg-m2", type=float, default=0.35, help="Transient only: crankshaft + load inertia [kg m^2].")
+    p.add_argument(
+        "--load-step-s", type=float, default=None, help="Transient only: apply load torque after this time [s]."
+    )
+    p.add_argument(
+        "--inertia-kg-m2", type=float, default=0.35, help="Transient only: crankshaft + load inertia [kg m^2]."
+    )
     p.add_argument("--gov-kp", type=float, default=0.10, help="Transient only: governor proportional gain [mg/rpm].")
     p.add_argument("--gov-ki", type=float, default=0.06, help="Transient only: governor integral gain [mg/rpm/s].")
     p.add_argument("--turbo-tau-s", type=float, default=0.8, help="Transient only: turbo lag time constant [s].")
@@ -325,11 +339,20 @@ def _write_csv(out_dir: Path, result) -> Path:
         if hasattr(result, "mass_kg"):
             w.writerow(
                 [
-                    "theta_deg", "volume_m3", "pressure_pa", "temperature_k", "mass_kg",
-                    "p_intake_pa", "p_exhaust_pa",
-                    "mdot_intake_kg_s", "mdot_exhaust_kg_s",
-                    "intake_lift_frac", "exhaust_lift_frac",
-                    "dm_fuel_main_mg_per_deg", "dq_comb_j_per_deg", "dq_wall_j_per_deg",
+                    "theta_deg",
+                    "volume_m3",
+                    "pressure_pa",
+                    "temperature_k",
+                    "mass_kg",
+                    "p_intake_pa",
+                    "p_exhaust_pa",
+                    "mdot_intake_kg_s",
+                    "mdot_exhaust_kg_s",
+                    "intake_lift_frac",
+                    "exhaust_lift_frac",
+                    "dm_fuel_main_mg_per_deg",
+                    "dq_comb_j_per_deg",
+                    "dq_wall_j_per_deg",
                     "torque_indicated_nm_per_cyl",
                 ]
             )
@@ -353,12 +376,17 @@ def _write_csv(out_dir: Path, result) -> Path:
                         _fmt_value(result.torque_indicated_nm_per_cyl[i]),
                     ]
                 )
-        else: # Closed cycle result
+        else:  # Closed cycle result
             w.writerow(
                 [
-                    "theta_deg", "volume_m3", "pressure_pa", "temperature_k",
-                    "dq_comb_j_per_deg", "dq_wall_j_per_deg",
-                    "heat_transfer_area_m2", "gamma",
+                    "theta_deg",
+                    "volume_m3",
+                    "pressure_pa",
+                    "temperature_k",
+                    "dq_comb_j_per_deg",
+                    "dq_wall_j_per_deg",
+                    "heat_transfer_area_m2",
+                    "gamma",
                 ]
             )
             for i in range(len(result.theta_deg)):
@@ -386,10 +414,14 @@ def _plot(out_dir: Path, result) -> None:
     fig, ax1 = plt.subplots(figsize=(12, 6))
     ax1.plot(theta, result.pressure_pa / 1e5, label="Cylinder P [bar]", color='black', linewidth=2)
     if hasattr(result, "p_intake_pa"):
-        ax1.plot(theta, result.p_intake_pa / 1e5, label="Intake Manifold P [bar]", color='blue', linestyle='--', alpha=0.8)
+        ax1.plot(
+            theta, result.p_intake_pa / 1e5, label="Intake Manifold P [bar]", color='blue', linestyle='--', alpha=0.8
+        )
     if hasattr(result, "p_exhaust_pa"):
-        ax1.plot(theta, result.p_exhaust_pa / 1e5, label="Exhaust Manifold P [bar]", color='red', linestyle='--', alpha=0.8)
-    
+        ax1.plot(
+            theta, result.p_exhaust_pa / 1e5, label="Exhaust Manifold P [bar]", color='red', linestyle='--', alpha=0.8
+        )
+
     ax1.set_xlabel("Crank angle [deg] (0 = TDC combustion)")
     ax1.set_ylabel("Pressure [bar]")
     ax1.grid(True, alpha=0.3)
@@ -443,6 +475,10 @@ def _plot(out_dir: Path, result) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     args = _make_argparser().parse_args(argv)
+    if args.step_deg <= 0:
+        raise SystemExit("--step-deg must be > 0")
+    if args.rpm <= 0:
+        raise SystemExit("--rpm must be > 0")
     if bool(args.strict_backends):
         missing = []
         try:
@@ -473,7 +509,6 @@ def main(argv: list[str] | None = None) -> int:
     manifold_configs = create_manifold_configs_from_config(engine_config)
     valve_flow = create_valve_flow_from_config(engine_config)
 
-
     if args.fuel == "diesel":
         fuel = Fuel.diesel()
     elif args.fuel == "svo":
@@ -482,6 +517,7 @@ def main(argv: list[str] | None = None) -> int:
         fuel = Fuel.methanol()
 
     base_schedule = _default_schedule()
+
     def resolve_map_path(path: Path | None, pattern: str) -> Path | None:
         if path is not None and path.exists():
             return path
@@ -546,40 +582,20 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     def ecu_derive(iq_cmd: float) -> dict:
-        maf = 850.0
-        if egr_map is not None:
-            maf = float(egr_map.maf_target(args.rpm, float(iq_cmd)))
-        if args.maf_underread_frac > 0.0:
-            # Fault injection: the G70 sensor underreads; the ECU smoke-limits
-            # the IQ on the wrong (low) airflow (docs/DIAGNOSTYKA_VCDS.md).
-            maf = maf * max(0.0, 1.0 - float(args.maf_underread_frac))
-
-        smoke_iq_max = None
-        if smoke_map is not None:
-            smoke_iq_max = float(smoke_map.iq_max(args.rpm, float(maf)))
-
-        iq_eff = float(iq_cmd)
-        if args.ecu == "limit" and smoke_iq_max is not None:
-            iq_eff = min(iq_eff, smoke_iq_max)
-            if egr_map is not None:
-                maf = float(egr_map.maf_target(args.rpm, iq_eff))
-            smoke_iq_max = float(smoke_map.iq_max(args.rpm, float(maf)))
-            iq_eff = min(iq_eff, smoke_iq_max)
-
-        boost_target_mbar = None
-        if boost_map is not None:
-            boost_target_mbar = float(boost_map.map_target_mbar(args.rpm, iq_eff))
-
-        return {
-            "iq_cmd_mg_per_stroke": float(iq_cmd),
-            "iq_eff_mg_per_stroke": float(iq_eff),
-            "maf_target_mg_per_stroke": float(maf),
-            "smoke_iq_max_mg_per_stroke": smoke_iq_max,
-            "boost_target_mbar_abs": boost_target_mbar,
-        }
+        if args.ecu == "off":
+            return {"iq_cmd_mg_per_stroke": float(iq_cmd), "iq_eff_mg_per_stroke": float(iq_cmd)}
+        return derive_ecu_limits(
+            rpm=float(args.rpm),
+            iq_cmd=float(iq_cmd),
+            egr_map=egr_map,
+            smoke_map=smoke_map,
+            boost_map=boost_map,
+            maf_underread_frac=float(args.maf_underread_frac),
+            limit=(args.ecu == "limit"),
+        )
 
     def build_schedule(*, fuel_mg: float) -> InjectionSchedule:
-        ecu = ecu_derive(fuel_mg) if args.ecu != "off" else {"iq_eff_mg_per_stroke": float(fuel_mg)}
+        ecu = ecu_derive(fuel_mg)
         iq_for_maps = float(ecu["iq_eff_mg_per_stroke"])
         # Determine SOI main
         if args.soi_main is not None:
@@ -597,15 +613,18 @@ def main(argv: list[str] | None = None) -> int:
         duration_main = base_schedule.duration_main_deg
         if args.duration_model in ("auto", "vp37") and cam is not None:
             duration_main = cam.duration_main_crank_deg(
-                iq_mg_per_stroke=iq_for_maps, cylinder=int(args.cyl),
-                iq_max_mg=float(args.vp37_iq_max), delivery_start_frac=float(args.vp37_start_frac),
+                iq_mg_per_stroke=iq_for_maps,
+                cylinder=int(args.cyl),
+                iq_max_mg=float(args.vp37_iq_max),
+                delivery_start_frac=float(args.vp37_start_frac),
             )
         elif args.duration_model == "vp37" and cam is None:
             raise SystemExit("--duration-model vp37 requires --vp37-cam to exist.")
 
         pilot_fraction = base_schedule.pilot_fraction
         if args.pilot_model == "hydraulic":
-            if cam is None: raise SystemExit("--pilot-model hydraulic requires --vp37-cam to exist.")
+            if cam is None:
+                raise SystemExit("--pilot-model hydraulic requires --vp37-cam to exist.")
             nozzle = NozzleConfig(
                 diameter_mm=float(args.nozzle_diameter_mm),
                 holes=int(args.nozzle_holes),
@@ -631,24 +650,31 @@ def main(argv: list[str] | None = None) -> int:
             )
 
         schedule = InjectionSchedule(
-            soi_pilot_deg=soi_pilot, soi_main_deg=soi_main, pilot_fraction=float(pilot_fraction),
-            duration_pilot_deg=base_schedule.duration_pilot_deg, duration_main_deg=float(duration_main),
-            wiebe_m_pilot=base_schedule.wiebe_m_pilot, wiebe_m_main=base_schedule.wiebe_m_main,
+            soi_pilot_deg=soi_pilot,
+            soi_main_deg=soi_main,
+            pilot_fraction=float(pilot_fraction),
+            duration_pilot_deg=base_schedule.duration_pilot_deg,
+            duration_main_deg=float(duration_main),
+            wiebe_m_pilot=base_schedule.wiebe_m_pilot,
+            wiebe_m_main=base_schedule.wiebe_m_main,
         )
         return apply_hydraulic_delay(schedule, fuel=fuel, rpm=args.rpm, model=VP37LineModel(line_length_m=args.line_m))
 
-    def annotate_metrics(metrics: dict, *, fuel_mg: float) -> None:
-        ecu = ecu_derive(fuel_mg) if args.ecu != "off" else {"iq_cmd_mg_per_stroke": fuel_mg, "iq_eff_mg_per_stroke": fuel_mg}
-        sched = build_schedule(fuel_mg=fuel_mg)
-        metrics.update({
-            "iq_cmd_mg_per_stroke": float(ecu["iq_cmd_mg_per_stroke"]),
-            "iq_mg_per_stroke": float(ecu["iq_eff_mg_per_stroke"]),
-            "soi_main_deg_model": float(sched.soi_main_deg),
-            "soi_pilot_deg_model": float(sched.soi_pilot_deg),
-            "duration_main_deg": float(sched.duration_main_deg),
-            "pilot_fraction": float(sched.pilot_fraction),
-        })
-        if n146_map: metrics["n146_mv_est"] = float(n146_map.mv(args.rpm, ecu["iq_eff_mg_per_stroke"]))
+    def annotate_metrics(metrics: dict, *, fuel_mg: float, schedule=None) -> None:
+        ecu = ecu_derive(fuel_mg)
+        sched = schedule if schedule is not None else build_schedule(fuel_mg=fuel_mg)
+        metrics.update(
+            {
+                "iq_cmd_mg_per_stroke": float(ecu["iq_cmd_mg_per_stroke"]),
+                "iq_mg_per_stroke": float(ecu["iq_eff_mg_per_stroke"]),
+                "soi_main_deg_model": float(sched.soi_main_deg),
+                "soi_pilot_deg_model": float(sched.soi_pilot_deg),
+                "duration_main_deg": float(sched.duration_main_deg),
+                "pilot_fraction": float(sched.pilot_fraction),
+            }
+        )
+        if n146_map:
+            metrics["n146_mv_est"] = float(n146_map.mv(args.rpm, ecu["iq_eff_mg_per_stroke"]))
         if args.ecu != "off":
             metrics.update({k: v for k, v in ecu.items() if k not in metrics and v is not None})
 
@@ -671,8 +697,9 @@ def main(argv: list[str] | None = None) -> int:
             intake_pressure_pa=args.p_intake_bar * 1e5,
             intake_temp_k=args.t_intake_k,
         )
-        result = simulate_closed_cycle(geom, fuel, build_schedule(fuel_mg=float(args.fuel_mg)), models_closed)
-        annotate_metrics(result.metrics, fuel_mg=float(args.fuel_mg))
+        sched_closed = build_schedule(fuel_mg=float(args.fuel_mg))
+        result = simulate_closed_cycle(geom, fuel, sched_closed, models_closed)
+        annotate_metrics(result.metrics, fuel_mg=float(args.fuel_mg), schedule=sched_closed)
         out_dir: Path = args.out
         csv_path = _write_csv(out_dir, result)
         metrics_path = out_dir / "metrics.txt"
@@ -691,31 +718,40 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.mode == "transient":
-        return _run_transient_mode(args, geom, fuel, cam, build_schedule, make_combustion_config, manifold_configs)
+        return _run_transient_mode(
+            args, geom, fuel, cam, build_schedule, make_combustion_config, manifold_configs, heat_transfer_config
+        )
 
-    else: # Full cycle mode
+    else:  # Full cycle mode
         valve_timing = ValveTiming(ivo_deg=args.ivo, ivc_deg=args.ivc, evo_deg=args.evo, evc_deg=args.evc)
         if valve_flow is None:
             valve_flow = ValveFlow()
-        valve_table = ValveLiftTable.from_markdown(args.valve_table) if args.valve_table and args.valve_table.exists() else None
+        valve_table = (
+            ValveLiftTable.from_markdown(args.valve_table) if args.valve_table and args.valve_table.exists() else None
+        )
 
         def run_full(fuel_mg: float):
-            ecu = ecu_derive(fuel_mg) if args.ecu != "off" else {"iq_eff_mg_per_stroke": fuel_mg}
+            ecu = ecu_derive(fuel_mg)
             iq_eff = float(ecu["iq_eff_mg_per_stroke"])
-            
+
             p_intake_initial_pa = args.p_intake_bar * 1e5
             if args.boost_leak_frac > 0.0:
                 # Physical boost leak: a fraction of the manifold pressure above
                 # atmosphere is lost (leak to ambient), applied to the initial
                 # state and (via coupling ceiling) to the achieved boost.
-                p_intake_initial_pa = 1.0e5 + (p_intake_initial_pa - 1.0e5) * max(0.0, 1.0 - float(args.boost_leak_frac))
+                p_intake_initial_pa = 1.0e5 + (p_intake_initial_pa - 1.0e5) * max(
+                    0.0, 1.0 - float(args.boost_leak_frac)
+                )
             egr_frac_override = float(args.egr_fraction) if args.egr_fraction is not None else None
             intake_manifold_config = ManifoldConfig(
                 volume_m3=manifold_configs["intake"].volume_m3,
                 initial_temp_k=args.t_intake_k,
                 initial_pressure_pa=p_intake_initial_pa,
-                initial_egr_fraction=(egr_frac_override if egr_frac_override is not None
-                                       else manifold_configs["intake"].initial_egr_fraction),
+                initial_egr_fraction=(
+                    egr_frac_override
+                    if egr_frac_override is not None
+                    else manifold_configs["intake"].initial_egr_fraction
+                ),
             )
             if args.use_boost_map and ecu.get("boost_target_mbar_abs"):
                 boost_abs_pa = float(ecu["boost_target_mbar_abs"]) * 100.0
@@ -735,24 +771,31 @@ def main(argv: list[str] | None = None) -> int:
             )
 
             hrr_model = args.hrr_model
-            if hrr_model == "auto": hrr_model = "vp37_main" if cam else "wiebe"
+            if hrr_model == "auto":
+                hrr_model = "vp37_main" if cam else "wiebe"
             if hrr_model in ("vp37_main", "hydraulic_profile") and cam is None:
                 raise SystemExit(f"--hrr-model {hrr_model} requires --vp37-cam.")
 
             injection_profile = None
             if hrr_model == "hydraulic_profile":
                 nozzle_cfg = NozzleConfig(
-                    diameter_mm=float(args.nozzle_diameter_mm), holes=int(args.nozzle_holes),
-                    discharge_coeff=float(args.nozzle_cd), pilot_open_bar=float(args.nozzle_pilot_open_bar),
-                    main_open_bar=float(args.nozzle_main_open_bar), pilot_area_frac=float(args.nozzle_pilot_area_frac),
+                    diameter_mm=float(args.nozzle_diameter_mm),
+                    holes=int(args.nozzle_holes),
+                    discharge_coeff=float(args.nozzle_cd),
+                    pilot_open_bar=float(args.nozzle_pilot_open_bar),
+                    main_open_bar=float(args.nozzle_main_open_bar),
+                    pilot_area_frac=float(args.nozzle_pilot_area_frac),
                 )
                 needle_cfg = NeedleConfig(
-                    mass_kg=args.needle_mass_kg, spring_k_n_per_m=args.needle_spring_k,
+                    mass_kg=args.needle_mass_kg,
+                    spring_k_n_per_m=args.needle_spring_k,
                     damping_coeff_ns_per_m=args.needle_damping_c,
                 )
                 hyd_cfg = VP37HydraulicConfig(
-                    plunger_diameter_mm=float(args.plunger_diameter_mm), chamber_volume_mm3=float(args.chamber_volume_mm3),
-                    line_volume_mm3=float(args.line_volume_mm3), back_pressure_bar=float(args.back_pressure_bar),
+                    plunger_diameter_mm=float(args.plunger_diameter_mm),
+                    chamber_volume_mm3=float(args.chamber_volume_mm3),
+                    line_volume_mm3=float(args.line_volume_mm3),
+                    back_pressure_bar=float(args.back_pressure_bar),
                 )
                 line_cfg = InjectionLineConfig(
                     length_m=args.line_length_m, diameter_mm=args.line_diameter_mm, segments=args.line_segments
@@ -761,17 +804,25 @@ def main(argv: list[str] | None = None) -> int:
                 # polytropic compression from intake conditions. Far more
                 # realistic than using exhaust manifold back-pressure (~1.15 bar).
                 _cr = geom.compression_ratio_from_geometry
-                p_cyl_approx = (args.p_intake_bar * 1e5) * (_cr ** 1.3)
-                
+                p_cyl_approx = (args.p_intake_bar * 1e5) * (_cr**1.3)
+
                 inj_res = solve_injection_hydraulics(
-                    cam, rpm=args.rpm, iq_mg=iq_eff, fuel=fuel, nozzle=nozzle_cfg,
-                    needle=needle_cfg, hyd=hyd_cfg, line=line_cfg, p_cylinder_pa=p_cyl_approx, cylinder=args.cyl
+                    cam,
+                    rpm=args.rpm,
+                    iq_mg=iq_eff,
+                    fuel=fuel,
+                    nozzle=nozzle_cfg,
+                    needle=needle_cfg,
+                    hyd=hyd_cfg,
+                    line=line_cfg,
+                    p_cylinder_pa=p_cyl_approx,
+                    cylinder=args.cyl,
                 )
-                
+
                 omega_crank = args.rpm * 2.0 * pi / 60.0
                 schedule = build_schedule(fuel_mg=fuel_mg)
-                soi_main_rad = schedule.soi_main_deg * (pi/180.0)
-                
+                soi_main_rad = schedule.soi_main_deg * (pi / 180.0)
+
                 inj_theta_rad = inj_res.time_s * omega_crank + soi_main_rad
                 dmdtheta_kg_rad = inj_res.mdot_fuel_kg_s / omega_crank
                 injection_profile = (inj_theta_rad, dmdtheta_kg_rad)
@@ -780,12 +831,18 @@ def main(argv: list[str] | None = None) -> int:
             if args.fmep_bar is not None:
                 fmep_a_bar = float(args.fmep_bar)
             models = SimulationConfig(
-                rpm=args.rpm, step_deg=args.step_deg, fuel_mg_per_cycle_per_cyl=iq_eff,
+                rpm=args.rpm,
+                step_deg=args.step_deg,
+                fuel_mg_per_cycle_per_cyl=iq_eff,
                 combustion=make_combustion_config(hrr_model),
-                thermo_backend=str(args.thermo_backend), flow_backend=str(args.flow_backend),
-                coolprop_fluid=str(args.coolprop_fluid), strict_backends=bool(args.strict_backends),
-                integrator=str(args.integrator), scipy_method=str(args.scipy_method),
-                scipy_rtol=float(args.scipy_rtol), scipy_atol=float(args.scipy_atol),
+                thermo_backend=str(args.thermo_backend),
+                flow_backend=str(args.flow_backend),
+                coolprop_fluid=str(args.coolprop_fluid),
+                strict_backends=bool(args.strict_backends),
+                integrator=str(args.integrator),
+                scipy_method=str(args.scipy_method),
+                scipy_rtol=float(args.scipy_rtol),
+                scipy_atol=float(args.scipy_atol),
                 scipy_max_step_deg=float(args.scipy_max_step_deg),
                 heat_transfer=heat_transfer_config(),
                 fmep_a_bar=fmep_a_bar,
@@ -793,7 +850,9 @@ def main(argv: list[str] | None = None) -> int:
                 fmep_c_bar_per_bar=float(args.fmep_c_bar_per_bar),
             )
             cfg_full = FullCycleConfig(
-                rpm=args.rpm, step_deg=args.step_deg, cycles=max(1, args.cycles),
+                rpm=args.rpm,
+                step_deg=args.step_deg,
+                cycles=max(1, args.cycles),
                 intake_manifold_config=intake_manifold_config,
                 exhaust_manifold_config=exhaust_manifold_config,
                 p_ambient_pa=args.p_amb_bar * 1e5,
@@ -809,11 +868,12 @@ def main(argv: list[str] | None = None) -> int:
                 injection_profile=injection_profile,
                 models=models,
             )
-            
+
             schedule_built = build_schedule(fuel_mg=fuel_mg)
             if args.turbo:
                 from .turbo import TurboConfig
                 from .turbo_map import TurboMapModel
+
                 turbo_cfg = TurboConfig(
                     eta_turbine=float(args.turbo_eta_t),
                     eta_comp=float(args.turbo_eta_c),
@@ -827,24 +887,29 @@ def main(argv: list[str] | None = None) -> int:
                 if boost_map is not None:
                     # Factory BOOST map ceiling (feedforward); the map is the
                     # commanded intake pressure at (rpm, iq).
-                    boost_ceiling_pa = float(boost_map.map_target_mbar(
-                        args.rpm, iq_eff)) * 100.0
+                    boost_ceiling_pa = float(boost_map.map_target_mbar(args.rpm, iq_eff)) * 100.0
                 if args.boost_leak_frac > 0.0 and boost_ceiling_pa is not None:
                     boost_ceiling_pa = 1.0e5 + (boost_ceiling_pa - 1.0e5) * max(0.0, 1.0 - float(args.boost_leak_frac))
                 coupled = simulate_coupled_turbo_map(
-                    geom, fuel, schedule_built, cfg_full, turbo_cfg,
-                    TurboMapModel.from_yaml(), iterations=max(1, int(args.turbo_iters)),
+                    geom,
+                    fuel,
+                    schedule_built,
+                    cfg_full,
+                    turbo_cfg,
+                    TurboMapModel.from_yaml(),
+                    iterations=max(1, int(args.turbo_iters)),
                     boost_ceiling_pa=boost_ceiling_pa,
                 )
                 res = coupled.result
-                annotate_metrics(res.metrics, fuel_mg=fuel_mg)
+                annotate_metrics(res.metrics, fuel_mg=fuel_mg, schedule=schedule_built)
                 res.metrics["turbo_shaft_rpm"] = coupled.history[-1]["shaft_rpm"]
                 return res
             res = simulate_full_cycle(geom, fuel, schedule_built, cfg_full)
-            annotate_metrics(res.metrics, fuel_mg=fuel_mg)
+            annotate_metrics(res.metrics, fuel_mg=fuel_mg, schedule=schedule_built)
             return res
 
         if args.target_brake_kw is not None:
+
             def _power_kw_for(fuel_mg_val: float) -> float:
                 res = run_full(fuel_mg_val)
                 return float(res.metrics.get("brake_power_kw_est", 0.0))
@@ -862,7 +927,7 @@ def main(argv: list[str] | None = None) -> int:
             if not solve.converged:
                 raise SystemExit(
                     f"--target-brake-kw {args.target_brake_kw} not reachable in [{lo}, {hi}] mg "
-                    f"(last estimate {_power_kw_for(solve.value):.2f} kW)."
+                    f"(last estimate {solve.value:.2f} mg)."
                 )
             result = run_full(float(solve.value))
         elif args.soi_main_sweep is not None:
@@ -895,8 +960,14 @@ def main(argv: list[str] | None = None) -> int:
                 w = csv.writer(f)
                 w.writerow(["soi_main_deg", "imep_bar", "brake_power_kw_est", "peak_pressure_bar"])
                 for row in sweep_rows:
-                    w.writerow([f"{row['soi_main_deg']:.2f}", f"{row['imep_bar']:.3f}",
-                                f"{row['brake_power_kw_est']:.3f}", f"{row['peak_pressure_bar']:.2f}"])
+                    w.writerow(
+                        [
+                            f"{row['soi_main_deg']:.2f}",
+                            f"{row['imep_bar']:.3f}",
+                            f"{row['brake_power_kw_est']:.3f}",
+                            f"{row['peak_pressure_bar']:.2f}",
+                        ]
+                    )
             print(f"Wrote: {sweep_path}")
             result = run_full(float(args.fuel_mg))
         else:
@@ -922,7 +993,9 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
-def _run_transient_mode(args, geom, fuel, cam, build_schedule, make_combustion_config, manifold_configs) -> int:
+def _run_transient_mode(
+    args, geom, fuel, cam, build_schedule, make_combustion_config, manifold_configs, heat_transfer_config
+) -> int:
     from .transient import GovernorConfig, TurboLagConfig, TransientConfig, run_transient
     from .valvetrain import ValveTiming, ValveFlow
 
@@ -981,8 +1054,6 @@ def _run_transient_mode(args, geom, fuel, cam, build_schedule, make_combustion_c
     def schedule_adapter(iq_mg: float):
         return build_schedule(fuel_mg=float(iq_mg))
 
-    n_total = int(round(tcfg.t_end_s / tcfg.dt_s)) + 1
-
     def _progress(done: int, total: int) -> None:
         if done % max(1, total // 20) == 0 or done == total:
             print(f"transient: {done}/{total} steps")
@@ -1008,16 +1079,29 @@ def _run_transient_mode(args, geom, fuel, cam, build_schedule, make_combustion_c
         w = csv.writer(f)
         w.writerow(
             [
-                "t_s", "rpm", "fuel_mg_per_stroke", "brake_torque_nm", "load_torque_nm",
-                "brake_power_kw", "p_intake_bar_abs", "imep_bar", "peak_pressure_bar",
+                "t_s",
+                "rpm",
+                "fuel_mg_per_stroke",
+                "brake_torque_nm",
+                "load_torque_nm",
+                "brake_power_kw",
+                "p_intake_bar_abs",
+                "imep_bar",
+                "peak_pressure_bar",
             ]
         )
         for s in res.samples:
             w.writerow(
                 [
-                    f"{s.t_s:.3f}", f"{s.rpm:.1f}", f"{s.fuel_mg:.2f}", f"{s.brake_torque_nm:.2f}",
-                    f"{s.load_torque_nm:.2f}", f"{s.brake_power_kw:.3f}", f"{s.p_intake_bar_abs:.3f}",
-                    f"{s.imep_bar:.3f}", f"{s.peak_pressure_bar:.2f}",
+                    f"{s.t_s:.3f}",
+                    f"{s.rpm:.1f}",
+                    f"{s.fuel_mg:.2f}",
+                    f"{s.brake_torque_nm:.2f}",
+                    f"{s.load_torque_nm:.2f}",
+                    f"{s.brake_power_kw:.3f}",
+                    f"{s.p_intake_bar_abs:.3f}",
+                    f"{s.imep_bar:.3f}",
+                    f"{s.peak_pressure_bar:.2f}",
                 ]
             )
     print(f"Wrote: {csv_path}")

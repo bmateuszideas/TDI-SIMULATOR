@@ -7,6 +7,7 @@ from virtual_tdi.models import EngineGeometry, Fuel, HeatTransferConfig, Injecti
 from virtual_tdi.valvetrain import ValveTiming
 from virtual_tdi._numpy_compat import trapezoid
 
+
 class TestFullCycleHeatTransfer(unittest.TestCase):
     def test_head_temp_trends_and_component_sums(self):
         bore = 79.5e-3
@@ -68,9 +69,7 @@ class TestFullCycleHeatTransfer(unittest.TestCase):
         self.assertTrue(
             np.allclose(
                 result_cool.dq_wall_j_per_deg,
-                result_cool.dq_head_j_per_deg
-                + result_cool.dq_piston_j_per_deg
-                + result_cool.dq_liner_j_per_deg,
+                result_cool.dq_head_j_per_deg + result_cool.dq_piston_j_per_deg + result_cool.dq_liner_j_per_deg,
             )
         )
 
@@ -78,10 +77,9 @@ class TestFullCycleHeatTransfer(unittest.TestCase):
         q_head_hot = float(trapezoid(result_hot.dq_head_j_per_deg, result_hot.theta_deg))
         self.assertLess(q_head_hot, q_head_cool)
 
-        self.assertGreater(
-            result_hot.metrics["t_exhaust_mean_k"] - result_cool.metrics["t_exhaust_mean_k"], 0.02
-        )
+        self.assertGreater(result_hot.metrics["t_exhaust_mean_k"] - result_cool.metrics["t_exhaust_mean_k"], 0.02)
         self.assertGreater(result_hot.metrics["imep_bar"], result_cool.metrics["imep_bar"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -69,17 +69,15 @@ class TestGeometry(unittest.TestCase):
         L = self.geom.rod_length_m
         delta = self.geom.offset_m
 
-        s_tdc_ref = r + L  # Simplified position at theta=0 without offset for reference
-        
         # Exact position calculation from geometry.py
         u_90 = r * math.sin(theta) - delta
         s_90 = r * math.cos(theta) + math.sqrt(L**2 - u_90**2)
-        
-        s_0 = r * math.cos(0) + math.sqrt(L**2 - (r * math.sin(0) - delta)**2)
+
+        s_0 = r * math.cos(0) + math.sqrt(L**2 - (r * math.sin(0) - delta) ** 2)
 
         x_from_tdc_90 = s_0 - s_90
         expected_V = self.geom.clearance_volume_m3_per_cyl + self.geom.piston_area_m2 * x_from_tdc_90
-        
+
         denom_90 = math.sqrt(L**2 - u_90**2)
         ds_dtheta_90 = -r * math.sin(theta) - (u_90 * r * math.cos(theta)) / denom_90
         expected_dV_dtheta = -self.geom.piston_area_m2 * ds_dtheta_90
