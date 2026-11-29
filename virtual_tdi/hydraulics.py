@@ -25,6 +25,7 @@ class NozzleConfig:
 @dataclass(frozen=True)
 class NeedleConfig:
     """Properties of the injector needle for dynamic simulation."""
+
     mass_kg: float = 0.005  # 5 grams
     seat_area_mm2: float = 0.5
     spring_k_n_per_m: float = 50000.0  # 50 N/mm
@@ -34,7 +35,7 @@ class NeedleConfig:
     @property
     def seat_area_m2(self) -> float:
         return self.seat_area_mm2 * 1e-6
-    
+
     @property
     def max_lift_m(self) -> float:
         return self.max_lift_mm * 1e-3

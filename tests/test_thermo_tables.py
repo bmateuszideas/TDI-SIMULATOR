@@ -21,9 +21,7 @@ class TestThermoCoolPropTables(unittest.TestCase):
         import CoolProp.CoolProp as cp
 
         for t, p in [(300.0, 1.0e5), (800.0, 30.0e5), (1500.0, 80.0e5)]:
-            exact = cp.PropsSI("Cpmass", "T", t, "P", p, "Air") / cp.PropsSI(
-                "Cvmass", "T", t, "P", p, "Air"
-            )
+            exact = cp.PropsSI("Cpmass", "T", t, "P", p, "Air") / cp.PropsSI("Cvmass", "T", t, "P", p, "Air")
             approx = self.gas.gamma(t, self.cfg, pressure_pa=p)
             self.assertLess(abs(approx - exact) / exact, 0.02, msg=f"T={t} P={p}")
 

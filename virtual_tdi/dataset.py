@@ -9,7 +9,7 @@ from typing import Any
 import numpy as np
 
 from .config_loader import create_geometry_from_config, load_yaml_config
-from .edc_maps import BoostTargetMap2D, EGRMafTargetMap2D, SmokeLimiterMap2D
+from .edc_maps import BoostTargetMap2D, EGRMafTargetMap2D, SmokeLimiterMap2D, derive_ecu_limits
 from .full_cycle import BoundaryConditions, FullCycleConfig, simulate_full_cycle
 from .hydraulics import NozzleConfig, VP37HydraulicConfig, estimate_pilot_ratio
 from .lift_table import ValveLiftTable
@@ -176,24 +176,19 @@ def generate_dataset(
             iq_cmd = float(rng.uniform(cfg.iq_min, cfg.iq_max))
 
         # ECU derivation: EGR->MAF, smoke limiter -> iq_eff, boost target
-        maf = 850.0
-        if egr_map is not None:
-            maf = float(egr_map.maf_target(rpm, iq_cmd))
-        iq_max_smoke = None
-        if smoke_map is not None:
-            iq_max_smoke = float(smoke_map.iq_max(rpm, maf))
-        iq_eff_cmd = float(iq_cmd)
-        if cfg.ecu_mode == "limit" and iq_max_smoke is not None:
-            iq_eff_cmd = min(iq_eff_cmd, iq_max_smoke)
-            if egr_map is not None:
-                maf = float(egr_map.maf_target(rpm, iq_eff_cmd))
-            iq_max_smoke = float(smoke_map.iq_max(rpm, maf)) if smoke_map is not None else None
-            if iq_max_smoke is not None:
-                iq_eff_cmd = min(iq_eff_cmd, iq_max_smoke)
-
-        boost_target_mbar = None
-        if boost_map is not None:
-            boost_target_mbar = float(boost_map.map_target_mbar(rpm, iq_eff_cmd))
+        # (shared with the CLI via edc_maps.derive_ecu_limits, issue #26 DRY)
+        ecu = derive_ecu_limits(
+            rpm=rpm,
+            iq_cmd=iq_cmd,
+            egr_map=egr_map,
+            smoke_map=smoke_map,
+            boost_map=boost_map,
+            limit=(cfg.ecu_mode == "limit"),
+        )
+        maf = float(ecu["maf_target_mg_per_stroke"])
+        iq_max_smoke = ecu["smoke_iq_max_mg_per_stroke"]
+        iq_eff_cmd = float(ecu["iq_eff_mg_per_stroke"])
+        boost_target_mbar = ecu["boost_target_mbar_abs"]
 
         # SOI (model convention)
         if cfg.use_soi_map and soi_map is not None:
@@ -410,6 +405,10 @@ def _make_argparser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = _make_argparser().parse_args(argv)
+    if args.step_deg <= 0:
+        raise SystemExit("--step-deg must be > 0")
+    if args.rpm_min <= 0 or args.rpm_max < args.rpm_min:
+        raise SystemExit("--rpm-min must be > 0 and --rpm-max >= --rpm-min")
     cfg = DatasetConfig(
         n=int(args.n),
         seed=int(args.seed),

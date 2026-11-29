@@ -1,4 +1,5 @@
 """Tests for VCDS log parsing and fault classification (docs/DIAGNOSTYKA_VCDS.md)."""
+
 import unittest
 
 from virtual_tdi.vcds_logs import (
@@ -63,8 +64,9 @@ class TestClassify(unittest.TestCase):
         # Early transient points (0-1.2 s) may flag; settled region should be clean
         settled = [p for p in pts if p.rpm > 2400]
         settled_hyps = classify(settled)
-        self.assertIn("healthy", {h.name for h in settled_hyps} if not any(
-            h.severity == "fault" for h in settled_hyps) else names)
+        self.assertIn(
+            "healthy", {h.name for h in settled_hyps} if not any(h.severity == "fault" for h in settled_hyps) else names
+        )
 
     def test_overboost_detected(self):
         pts = [OperatingPoint(rpm=2000.0, boost_spec_mbar=1800.0, boost_actual_mbar=2300.0)]
@@ -77,16 +79,23 @@ class TestClassify(unittest.TestCase):
         self.assertTrue(any(h.name == "underboost" and h.severity == "fault" for h in hyps))
 
     def test_maf_underread_detected(self):
-        pts = [OperatingPoint(rpm=3000.0, iq_requested_mg_r=55.0,
-                               iq_torque_limit_mg_r=50.0, iq_smoke_limit_mg_r=44.0)]
+        pts = [OperatingPoint(rpm=3000.0, iq_requested_mg_r=55.0, iq_torque_limit_mg_r=50.0, iq_smoke_limit_mg_r=44.0)]
         hyps = classify(pts)
         self.assertTrue(any(h.name == "maf_underread" for h in hyps))
 
     def test_healthy_baseline(self):
-        pts = [OperatingPoint(rpm=3000.0, boost_spec_mbar=2200.0, boost_actual_mbar=2195.0,
-                               maf_spec_mg_r=850.0, maf_actual_mg_r=845.0,
-                               iq_requested_mg_r=55.0, iq_torque_limit_mg_r=50.0,
-                               iq_smoke_limit_mg_r=52.0)]
+        pts = [
+            OperatingPoint(
+                rpm=3000.0,
+                boost_spec_mbar=2200.0,
+                boost_actual_mbar=2195.0,
+                maf_spec_mg_r=850.0,
+                maf_actual_mg_r=845.0,
+                iq_requested_mg_r=55.0,
+                iq_torque_limit_mg_r=50.0,
+                iq_smoke_limit_mg_r=52.0,
+            )
+        ]
         hyps = classify(pts)
         self.assertEqual(hyps[0].name, "healthy")
 

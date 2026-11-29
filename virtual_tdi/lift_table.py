@@ -20,6 +20,16 @@ class ValveLiftTable:
     intake_lift_mm: dict[int, np.ndarray]  # cyl -> (N,)
     exhaust_lift_mm: dict[int, np.ndarray]  # cyl -> (N,)
 
+    def __post_init__(self) -> None:
+        # Precompute the periodic extension once (issue #26 perf): lift_m used
+        # to rebuild x_ext/y_ext with np.concatenate on every call.
+        ext: dict = {"theta": np.concatenate([self.theta_deg_0_720, self.theta_deg_0_720[:1] + 720.0])}
+        for cyl, y in self.intake_lift_mm.items():
+            ext[("intake", cyl)] = np.concatenate([y, y[:1]])
+        for cyl, y in self.exhaust_lift_mm.items():
+            ext[("exhaust", cyl)] = np.concatenate([y, y[:1]])
+        object.__setattr__(self, "_ext_cache", ext)
+
     @staticmethod
     def from_markdown(path: str | Path) -> "ValveLiftTable":
         p = Path(path)
@@ -96,17 +106,9 @@ class ValveLiftTable:
         if cylinder not in (1, 2, 3, 4):
             raise ValueError("cylinder must be 1..4")
         t = float(np.mod(theta_deg, 720.0))
-        if valve == "intake":
-            y = self.intake_lift_mm[cylinder]
-        elif valve == "exhaust":
-            y = self.exhaust_lift_mm[cylinder]
-        else:
+        if valve not in ("intake", "exhaust"):
             raise ValueError("valve must be 'intake' or 'exhaust'")
 
-        x = self.theta_deg_0_720
-        # Periodic interpolation: extend with endpoint + 720.
-        x_ext = np.concatenate([x, x[:1] + 720.0])
-        y_ext = np.concatenate([y, y[:1]])
-        mm = float(np.interp(t, x_ext, y_ext))
+        # Periodic interpolation over the precomputed extended arrays.
+        mm = float(np.interp(t, self._ext_cache["theta"], self._ext_cache[(valve, cylinder)]))
         return mm * 1e-3
-

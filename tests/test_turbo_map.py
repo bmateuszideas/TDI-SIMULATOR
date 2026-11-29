@@ -49,8 +49,7 @@ class TestTurboMapModel(unittest.TestCase):
         p_comp = self.tm.compressor_power_w(100000, 1.8, 0.05)
         self.assertGreater(p_comp, 1000.0)
         self.assertLess(p_comp, 20000.0)
-        p_turb = self.tm.turbine_power_w(1.8, 100000, 800.0,
-                                         mdot_exhaust_kg_s=0.052)
+        p_turb = self.tm.turbine_power_w(1.8, 100000, 800.0, mdot_exhaust_kg_s=0.052)
         self.assertGreater(p_turb, 1000.0)
         # explicit exhaust mass flow overrides swallowing factor
         p_fallback = self.tm.turbine_power_w(1.8, 100000, 800.0)
@@ -59,6 +58,7 @@ class TestTurboMapModel(unittest.TestCase):
     def test_invalid_map_shape_raises(self):
         import tempfile
         import yaml
+
         data = yaml.safe_load((ROOT / "validation" / "turbo_map_gt1749v.yaml").read_text())
         data["corrected_mass_kg_s"]["values"] = [[0.1, 0.2]]  # wrong shape
         with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as f:

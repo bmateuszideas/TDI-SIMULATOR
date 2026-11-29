@@ -97,7 +97,9 @@ SETTING_SPECS: dict[str, list[dict]] = {
         _spec("pilot_lead_deg", "Pilot lead [deg]", modes="full,closed"),
         _spec("duration_model", "Model czasu wtrysku", choices=["auto", "fixed", "vp37"], modes="full,closed"),
         _spec("pilot_model", "Model pilota", choices=["fixed", "hydraulic"], modes="full,closed"),
-        _spec("hrr_model", "Model HRR", choices=["auto", "wiebe", "vp37_main", "hydraulic_profile"], modes="full,closed"),
+        _spec(
+            "hrr_model", "Model HRR", choices=["auto", "wiebe", "vp37_main", "hydraulic_profile"], modes="full,closed"
+        ),
         _spec("soi_map", "Mapa SOI (CSV)", modes="full,closed"),
         _spec("n146_map", "Mapa N146 (CSV)", modes="full,closed"),
         _spec("vp37_cam", "Profil krzywki VP37 (CSV)", modes="full,closed"),
@@ -164,7 +166,12 @@ SETTING_SPECS: dict[str, list[dict]] = {
         _spec("flow_backend", "Flow backend", choices=["simple", "fluids"], modes="full,closed,transient"),
         _spec("coolprop_fluid", "CoolProp fluid", modes="full,closed,transient"),
         _spec("strict_backends", "Strict backends", modes="full,closed,transient"),
-        _spec("ignition_delay", "Model opóźnienia zapłonu", choices=["arrhenius", "fixed_deg"], modes="full,closed,transient"),
+        _spec(
+            "ignition_delay",
+            "Model opóźnienia zapłonu",
+            choices=["arrhenius", "fixed_deg"],
+            modes="full,closed,transient",
+        ),
         _spec("ignition_delay_deg", "Opóźnienie zapłonu [deg]", modes="full,closed,transient"),
         _spec("integrator", "Integrator", choices=["rk4", "scipy"], modes="full,closed,transient"),
         _spec("scipy_method", "SciPy: metoda", modes="full,closed,transient"),
@@ -275,8 +282,6 @@ def build_cli_args(settings: dict) -> list[str]:
             raise ValueError(f"Pole '{name}' jest wymagane")
         if default is None:
             value = text
-        elif isinstance(default, bool):
-            continue
         elif isinstance(default, int):
             try:
                 value = str(int(float(text)))
@@ -396,8 +401,12 @@ class VirtualTdiGui:
         preset_combo.pack(side=tk.LEFT, padx=(6, 12))
         preset_combo.bind("<<ComboboxSelected>>", self._on_preset)
 
-        ttk.Button(header, text="Wczytaj konfiguracj\u0119\u2026", command=self.on_load_settings).pack(side=tk.LEFT, padx=(0, 6))
-        ttk.Button(header, text="Zapisz konfiguracj\u0119\u2026", command=self.on_save_settings).pack(side=tk.LEFT, padx=(0, 12))
+        ttk.Button(header, text="Wczytaj konfiguracj\u0119\u2026", command=self.on_load_settings).pack(
+            side=tk.LEFT, padx=(0, 6)
+        )
+        ttk.Button(header, text="Zapisz konfiguracj\u0119\u2026", command=self.on_save_settings).pack(
+            side=tk.LEFT, padx=(0, 12)
+        )
         ttk.Button(header, text="Przywr\u00f3\u0107 domy\u015blne", command=self.on_defaults).pack(side=tk.LEFT)
 
         self.notebook = ttk.Notebook(self.root)
@@ -428,9 +437,11 @@ class VirtualTdiGui:
                 except Exception:
                     pass
 
-            canvas.bind_all("<MouseWheel>", lambda e, c=canvas: on_mousewheel(e, c))
-            canvas.bind_all("<Button-4>", lambda e, c=canvas: on_mousewheel(e, c))
-            canvas.bind_all("<Button-5>", lambda e, c=canvas: on_mousewheel(e, c))
+            # Bind on the canvas itself (not bind_all): bind_all was called once
+            # per tab, stacking duplicate global handlers (issue #26 B5).
+            canvas.bind("<MouseWheel>", lambda e, c=canvas: on_mousewheel(e, c))
+            canvas.bind("<Button-4>", lambda e, c=canvas: on_mousewheel(e, c))
+            canvas.bind("<Button-5>", lambda e, c=canvas: on_mousewheel(e, c))
             canvas.bind("<Enter>", lambda e, c=canvas: c.focus_set())
             canvas.configure(yscrollcommand=scrollbar.set)
             scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
@@ -578,7 +589,6 @@ class VirtualTdiGui:
         return settings
 
     def _apply_mode_visibility(self, mode: str) -> None:
-        active = set(self.mode_widgets.get(mode, []))
         for mode_name, widgets in self.mode_widgets.items():
             state = "normal" if mode_name == mode else "disabled"
             for label, widget in widgets:
@@ -611,16 +621,16 @@ class VirtualTdiGui:
     def on_load_settings(self) -> None:
         from tkinter import filedialog, messagebox
 
-        path = filedialog.askopenfilename(
-            filetypes=[("Pliki JSON", "*.json"), ("Wszystkie pliki", "*.*")]
-        )
+        path = filedialog.askopenfilename(filetypes=[("Pliki JSON", "*.json"), ("Wszystkie pliki", "*.*")])
         if not path:
             return
         try:
             text = Path(path).read_text(encoding="utf-8")
             settings = settings_from_json(text)
         except Exception as exc:
-            messagebox.showerror("B\u0142\u0105d wczytywania", f"Nie uda\u0142o si\u0119 wczyta\u0107 konfiguracji:\n{exc}")
+            messagebox.showerror(
+                "B\u0142\u0105d wczytywania", f"Nie uda\u0142o si\u0119 wczyta\u0107 konfiguracji:\n{exc}"
+            )
             return
         self.apply_settings_to_widgets(settings)
         self._append(f"Wczytano konfiguracj\u0119: {path}\n")
@@ -687,6 +697,10 @@ class VirtualTdiGui:
             return
         self._append("Zatrzymuj\u0119 symulacj\u0119...\n")
         self.process.terminate()
+        try:
+            self.process.wait(timeout=5.0)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
 
     def on_clear(self) -> None:
         self.text.delete("1.0", "end")

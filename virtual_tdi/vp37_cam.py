@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np
 from ._numpy_compat import trapezoid
 
+
 @dataclass(frozen=True)
 class VP37CamProfile:
     """VP37 cam-plate plunger stroke profile.

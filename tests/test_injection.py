@@ -57,8 +57,7 @@ class TestInjectionHydraulics(unittest.TestCase):
             theta = res.time_s * omega
             dmdtheta = res.mdot_fuel_kg_s / omega
             total_mg = float(trapezoid(dmdtheta, theta)) * 1e6
-            self.assertAlmostEqual(total_mg, iq, delta=iq * 1e-3,
-                                   msg=f"IQ {iq} mg not conserved")
+            self.assertAlmostEqual(total_mg, iq, delta=iq * 1e-3, msg=f"IQ {iq} mg not conserved")
 
     def test_needle_lift_bounded(self):
         res = self._solve()
@@ -68,8 +67,7 @@ class TestInjectionHydraulics(unittest.TestCase):
     def test_higher_back_pressure_reduces_injection_rate(self):
         res_low = self._solve(p_cyl=1.15e5)
         res_high = self._solve(p_cyl=60e5)
-        self.assertLess(np.max(res_high.mdot_fuel_kg_s),
-                        np.max(res_low.mdot_fuel_kg_s))
+        self.assertLess(np.max(res_high.mdot_fuel_kg_s), np.max(res_low.mdot_fuel_kg_s))
 
     def test_line_pressure_positive_and_above_back_pressure_when_open(self):
         res = self._solve()

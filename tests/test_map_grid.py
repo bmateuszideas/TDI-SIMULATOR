@@ -1,4 +1,5 @@
 """Tests for the map-driven validation grid (factory ECU map consistency)."""
+
 import unittest
 from pathlib import Path
 
@@ -17,8 +18,7 @@ class TestMapGrid(unittest.TestCase):
         cls.smoke = SmokeLimiterMap2D.from_csv(next(ROOT.glob("SmokeLimiter*.csv")))
 
     def test_grid_points_in_working_area(self):
-        grid = build_grid(soi_map=self.soi, boost_map=self.boost,
-                          smoke_map=self.smoke, n_rpm=4, n_iq=3)
+        grid = build_grid(soi_map=self.soi, boost_map=self.boost, smoke_map=self.smoke, n_rpm=4, n_iq=3)
         self.assertEqual(len(grid), 12)
         for pt in grid:
             self.assertGreaterEqual(pt.rpm, 900.0)
@@ -32,8 +32,7 @@ class TestMapGrid(unittest.TestCase):
             self.assertGreater(pt.boost_target_mbar_abs, 900.0)
 
     def test_grid_matches_maps_at_points(self):
-        grid = build_grid(soi_map=self.soi, boost_map=self.boost,
-                          smoke_map=self.smoke, n_rpm=3, n_iq=2)
+        grid = build_grid(soi_map=self.soi, boost_map=self.boost, smoke_map=self.smoke, n_rpm=3, n_iq=2)
         for pt in grid:
             expected_boost = self.boost.map_target_mbar(pt.rpm, pt.iq_mg)
             self.assertAlmostEqual(pt.boost_target_mbar_abs, expected_boost, places=3)
@@ -41,8 +40,7 @@ class TestMapGrid(unittest.TestCase):
             self.assertAlmostEqual(pt.soi_model_deg, expected_soi, places=6)
 
     def test_smoke_limit_drives_max_iq(self):
-        grid = build_grid(soi_map=self.soi, boost_map=self.boost,
-                          smoke_map=self.smoke, n_rpm=2, n_iq=3)
+        grid = build_grid(soi_map=self.soi, boost_map=self.boost, smoke_map=self.smoke, n_rpm=2, n_iq=3)
         by_rpm = {}
         for pt in grid:
             by_rpm.setdefault(pt.rpm, []).append(pt.iq_mg)

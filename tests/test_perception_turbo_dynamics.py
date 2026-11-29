@@ -1,4 +1,5 @@
 """Tests for ECU perception (Faza 2.C.1) and turbo shaft dynamics (Faza 2.A.3)."""
+
 import unittest
 
 from virtual_tdi.perception import PerceptionConfig, PerceptionLayer, SensorConfig, SensorModel
@@ -40,12 +41,18 @@ class TestSensorModel(unittest.TestCase):
 class TestShaftDynamics(unittest.TestCase):
     def test_shaft_does_not_race_and_stays_bounded(self):
         from virtual_tdi.turbo_map import TurboMapModel, shaft_dynamics_step
+
         tm = TurboMapModel.from_yaml()
         shaft = 60000.0
         for _ in range(200):
             shaft, pr = shaft_dynamics_step(
-                tm, shaft_rpm=shaft, p_intake_pa=1.0e5, p_exhaust_pa=1.2e5,
-                t_exhaust_k=800.0, m_air_kg_s=0.04, m_exhaust_kg_s=0.042,
+                tm,
+                shaft_rpm=shaft,
+                p_intake_pa=1.0e5,
+                p_exhaust_pa=1.2e5,
+                t_exhaust_k=800.0,
+                m_air_kg_s=0.04,
+                m_exhaust_kg_s=0.042,
                 dt_s=0.05,
             )
             self.assertLessEqual(shaft, 280000.0)
@@ -55,15 +62,22 @@ class TestShaftDynamics(unittest.TestCase):
 
     def test_high_inertia_spools_slower(self):
         from virtual_tdi.turbo_map import TurboMapModel, shaft_dynamics_step
+
         tm = TurboMapModel.from_yaml()
 
         def spool(inertia):
             shaft = 60000.0
             for _ in range(20):
                 shaft, _ = shaft_dynamics_step(
-                    tm, shaft_rpm=shaft, p_intake_pa=1.0e5, p_exhaust_pa=1.2e5,
-                    t_exhaust_k=800.0, m_air_kg_s=0.04, m_exhaust_kg_s=0.042,
-                    dt_s=0.05, inertia_kg_m2=inertia,
+                    tm,
+                    shaft_rpm=shaft,
+                    p_intake_pa=1.0e5,
+                    p_exhaust_pa=1.2e5,
+                    t_exhaust_k=800.0,
+                    m_air_kg_s=0.04,
+                    m_exhaust_kg_s=0.042,
+                    dt_s=0.05,
+                    inertia_kg_m2=inertia,
                 )
             return shaft
 
@@ -79,15 +93,21 @@ if __name__ == "__main__":
 class TestBoostPid(unittest.TestCase):
     def test_shaft_dynamics_with_pid_stays_bounded(self):
         from virtual_tdi.turbo_map import TurboMapModel, shaft_dynamics_step
+
         tm = TurboMapModel.from_yaml()
         shaft = 60000.0
         pr = 1.0
         for _ in range(100):
             shaft, pr = shaft_dynamics_step(
-                tm, shaft_rpm=shaft, p_intake_pa=pr * 1.0e5,
-                p_exhaust_pa=1.4e5, t_exhaust_k=800.0,
-                m_air_kg_s=0.04, m_exhaust_kg_s=0.042,
-                dt_s=0.05, vnt_er_command=2.0,
+                tm,
+                shaft_rpm=shaft,
+                p_intake_pa=pr * 1.0e5,
+                p_exhaust_pa=1.4e5,
+                t_exhaust_k=800.0,
+                m_air_kg_s=0.04,
+                m_exhaust_kg_s=0.042,
+                dt_s=0.05,
+                vnt_er_command=2.0,
             )
             self.assertLessEqual(shaft, 280000.0)
             self.assertGreaterEqual(pr, 1.0)
@@ -97,11 +117,18 @@ class TestBoostPid(unittest.TestCase):
         # Regression for the bisection mis-convergence beyond the PR grid
         # (constant clipped flow steered lo into the unmapped region).
         from virtual_tdi.turbo_map import TurboMapModel, shaft_dynamics_step
+
         tm = TurboMapModel.from_yaml()
         _, pr = shaft_dynamics_step(
-            tm, shaft_rpm=60000.0, p_intake_pa=1.0e5, p_exhaust_pa=1.4e5,
-            t_exhaust_k=800.0, m_air_kg_s=0.0222, m_exhaust_kg_s=0.0223,
-            dt_s=0.05, vnt_er_command=1.789,
+            tm,
+            shaft_rpm=60000.0,
+            p_intake_pa=1.0e5,
+            p_exhaust_pa=1.4e5,
+            t_exhaust_k=800.0,
+            m_air_kg_s=0.0222,
+            m_exhaust_kg_s=0.0223,
+            dt_s=0.05,
+            vnt_er_command=1.789,
         )
         self.assertLessEqual(pr, float(tm.pr_grid[-1]))
         self.assertGreaterEqual(pr, 1.0)

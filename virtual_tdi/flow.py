@@ -3,7 +3,6 @@ from __future__ import annotations
 from math import sqrt
 
 
-
 def orifice_mdot_kg_per_s(
     *,
     p_up_pa: float,
@@ -50,6 +49,7 @@ def orifice_mdot_kg_per_s(
             # If the fluids backend is present but does not expose the expected API,
             # fall back to the simple formulation instead of failing hard.
             import warnings
+
             warnings.warn(
                 "flow_backend='fluids' unavailable (missing module or API); "
                 "falling back to the simple orifice formulation.",
@@ -79,8 +79,6 @@ def _fluids_orifice_mdot(
     strict: bool,
 ) -> float | None:
     try:
-        import inspect
-
         import fluids.compressible as comp  # type: ignore
     except Exception:
         if strict:

@@ -33,3 +33,17 @@ ml = [
 
 [tool.setuptools]
 packages = ["virtual_tdi"]
+
+[tool.black]
+# Match the existing hand-written style (single quotes kept, long lines kept)
+# so `black --check` in CI is a regression gate, not a mass reformat.
+line-length = 120
+skip-string-normalization = true
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+# Pyflakes (F) + syntax/serious errors (E9): unused imports/variables,
+# undefined names. Style rules are intentionally not enforced.
+select = ["F", "E9"]

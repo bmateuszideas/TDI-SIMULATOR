@@ -10,6 +10,7 @@ Points are generated from the factory ECU maps themselves:
 This validates gas exchange + turbo coupling across the whole ECU operating
 area using factory data instead of a handful of literature points.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -26,9 +27,9 @@ ROOT_LIKE = "."
 class MapGridPoint:
     rpm: float
     iq_mg: float
-    soi_model_deg: float          # model convention (negative = BTDC)
+    soi_model_deg: float  # model convention (negative = BTDC)
     boost_target_mbar_abs: float  # from factory BOOST map
-    smoke_iq_max_mg: float        # from factory SmokeLimiter at full airflow
+    smoke_iq_max_mg: float  # from factory SmokeLimiter at full airflow
 
 
 def build_grid(
@@ -53,10 +54,13 @@ def build_grid(
             iq = min(iq, 36.5)
             soi = soi_map.soi_deg_model_convention(float(rpm), float(iq))
             boost = boost_map.map_target_mbar(float(rpm), float(iq))
-            points.append(MapGridPoint(
-                rpm=float(rpm), iq_mg=float(iq),
-                soi_model_deg=float(soi),
-                boost_target_mbar_abs=float(boost),
-                smoke_iq_max_mg=smoke_max,
-            ))
+            points.append(
+                MapGridPoint(
+                    rpm=float(rpm),
+                    iq_mg=float(iq),
+                    soi_model_deg=float(soi),
+                    boost_target_mbar_abs=float(boost),
+                    smoke_iq_max_mg=smoke_max,
+                )
+            )
     return points

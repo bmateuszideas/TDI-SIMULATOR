@@ -1,19 +1,17 @@
 import unittest
-from pathlib import Path
 import numpy as np
 
 from virtual_tdi.config_loader import create_geometry_from_config, load_yaml_config, create_manifold_configs_from_config
 from virtual_tdi.full_cycle import FullCycleConfig, simulate_full_cycle
 from virtual_tdi.models import (
-    CombustionConfig,
-    EngineGeometry,
     Fuel,
     InjectionSchedule,
     SimulationConfig,
     ManifoldConfig,
 )
-from virtual_tdi.valvetrain import ValveFlow, ValveTiming
+from virtual_tdi.valvetrain import ValveTiming
 from virtual_tdi.lift_table import ValveLiftTable
+
 
 class TestFullCycleDynamicManifolds(unittest.TestCase):
 
@@ -22,31 +20,39 @@ class TestFullCycleDynamicManifolds(unittest.TestCase):
         self.engine_config = load_yaml_config("engine_reference_sources.yaml")
         self.geom = create_geometry_from_config(self.engine_config)
         self.fuel = Fuel.diesel()
-        
+
         self.schedule = InjectionSchedule(
-            soi_pilot_deg=-10.0, soi_main_deg=-2.0, pilot_fraction=0.1,
-            duration_pilot_deg=5.0, duration_main_deg=20.0,
+            soi_pilot_deg=-10.0,
+            soi_main_deg=-2.0,
+            pilot_fraction=0.1,
+            duration_pilot_deg=5.0,
+            duration_main_deg=20.0,
         )
 
         manifold_configs = create_manifold_configs_from_config(self.engine_config)
         self.intake_manifold_config = ManifoldConfig(
             volume_m3=manifold_configs['intake'].volume_m3,
-            initial_temp_k=300.0, initial_pressure_pa=1.0e5,
+            initial_temp_k=300.0,
+            initial_pressure_pa=1.0e5,
         )
         self.exhaust_manifold_config = ManifoldConfig(
             volume_m3=manifold_configs['exhaust'].volume_m3,
-            initial_temp_k=500.0, initial_pressure_pa=1.1e5,
+            initial_temp_k=500.0,
+            initial_pressure_pa=1.1e5,
         )
-        
+
         self.valve_table = ValveLiftTable.from_markdown("profil_krzywek_4cylindry.md")
         models = SimulationConfig(rpm=1500.0, integrator='rk4')
 
         self.cfg = FullCycleConfig(
-            rpm=1500.0, cycles=4, # Use a few more cycles for temperatures to stabilize
+            rpm=1500.0,
+            cycles=4,  # Use a few more cycles for temperatures to stabilize
             intake_manifold_config=self.intake_manifold_config,
             exhaust_manifold_config=self.exhaust_manifold_config,
-            p_ambient_pa=1.0e5, t_ambient_k=300.0,
-            valve_lift_table=self.valve_table, models=models,
+            p_ambient_pa=1.0e5,
+            t_ambient_k=300.0,
+            valve_lift_table=self.valve_table,
+            models=models,
         )
 
     def test_simulation_runs_and_produces_plausible_results(self):
@@ -82,8 +88,10 @@ class TestFullCycleDynamicManifolds(unittest.TestCase):
 
         # Mean intake temperature should be close to ambient
         mean_intake_temp_k = result.metrics["t_intake_mean_k"]
-        self.assertAlmostEqual(mean_intake_temp_k, self.cfg.t_ambient_k, delta=20, msg="Intake temp should settle near ambient")
-        
+        self.assertAlmostEqual(
+            mean_intake_temp_k, self.cfg.t_ambient_k, delta=20, msg="Intake temp should settle near ambient"
+        )
+
         # Mean exhaust temperature should be significantly higher than ambient
         mean_exhaust_temp_k = result.metrics["t_exhaust_mean_k"]
         self.assertGreater(mean_exhaust_temp_k, 500.0, msg="Exhaust temp should be high")

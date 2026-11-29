@@ -9,7 +9,6 @@ import numpy as np
 
 from .models import SimulationConfig
 
-
 R_AIR_J_PER_KG_K = 287.0
 R_UNIVERSAL_J_PER_MOL_K = 8.314462618
 
@@ -22,7 +21,6 @@ _LOG_P_MIN = float(_LOG_P_GRID[0])
 _LOG_P_MAX = float(_LOG_P_GRID[-1])
 _T_STEP_K = float(_T_GRID_K[1]) - float(_T_GRID_K[0])
 _LP_STEP = float(_LOG_P_GRID[1]) - float(_LOG_P_GRID[0])
-_LOG_RHO_STEP = None
 
 
 @dataclass(frozen=True)
@@ -39,8 +37,14 @@ class GasModel:
         x = max(0.0, min(1.0, float(burned_fraction)))
         return self.cp_burned_offset_j_per_kg_k * x
 
-    def gamma(self, temperature_k: float, cfg: SimulationConfig, *, pressure_pa: float | None = None,
-              burned_fraction: float | None = None) -> float:
+    def gamma(
+        self,
+        temperature_k: float,
+        cfg: SimulationConfig,
+        *,
+        pressure_pa: float | None = None,
+        burned_fraction: float | None = None,
+    ) -> float:
         props = _real_gas_props(temperature_k, pressure_pa, cfg)
         if props is not None:
             return props["gamma"]
@@ -54,22 +58,52 @@ class GasModel:
             return cp_mix / max(1e-9, cp_mix - self.r_j_per_kg_k)
         return g
 
-    def cp(self, temperature_k: float, cfg: SimulationConfig, *, pressure_pa: float | None = None,
-           burned_fraction: float | None = None) -> float:
+    def cp(
+        self,
+        temperature_k: float,
+        cfg: SimulationConfig,
+        *,
+        pressure_pa: float | None = None,
+        burned_fraction: float | None = None,
+    ) -> float:
         props = _real_gas_props(temperature_k, pressure_pa, cfg)
         if props is not None:
             return props["cp"]
-        g = self.gamma(temperature_k, cfg, pressure_pa=pressure_pa,
-                       burned_fraction=burned_fraction)
+        g = self.gamma(temperature_k, cfg, pressure_pa=pressure_pa, burned_fraction=burned_fraction)
         return g * self.r_j_per_kg_k / max(1e-9, (g - 1.0))
 
-    def cv(self, temperature_k: float, cfg: SimulationConfig, *, pressure_pa: float | None = None,
-           burned_fraction: float | None = None) -> float:
+    def cp_array(self, t_array, cfg: SimulationConfig, *, pressure_pa=None) -> np.ndarray:
+        """Vectorized cp over a temperature array (same model as cp())."""
+        t_arr = np.asarray(t_array, dtype=float)
+        backend = cfg.thermo_backend
+        if backend == "coolprop":
+            tables = _coolprop_tables(cfg.coolprop_fluid)
+            if tables is not None:
+                t_grid, lp_grid, cp_tab, _cv_tab = tables
+                t_c = np.clip(np.maximum(1.0, t_arr), _T_MIN_K, _T_MAX_K)
+                if pressure_pa is None:
+                    p_arr = np.full(t_arr.shape, 1.0e5, dtype=float)
+                else:
+                    p_arr = np.broadcast_to(np.asarray(pressure_pa, dtype=float), t_arr.shape)
+                lp_c = np.clip(np.log(np.maximum(1.0, p_arr)), _LOG_P_MIN, _LOG_P_MAX)
+                return _bilinear_lookup_vec(t_grid, lp_grid, cp_tab, t_c, lp_c)
+            if cfg.strict_backends:
+                raise RuntimeError("CoolProp backend requested but module is not available.")
+        g = np.clip(cfg.gamma_t0 - cfg.gamma_slope_per_k * t_arr, cfg.gamma_min, cfg.gamma_max)
+        return g * self.r_j_per_kg_k / np.maximum(1e-9, (g - 1.0))
+
+    def cv(
+        self,
+        temperature_k: float,
+        cfg: SimulationConfig,
+        *,
+        pressure_pa: float | None = None,
+        burned_fraction: float | None = None,
+    ) -> float:
         props = _real_gas_props(temperature_k, pressure_pa, cfg)
         if props is not None:
             return props["cv"]
-        cp = self.cp(temperature_k, cfg, pressure_pa=pressure_pa,
-                     burned_fraction=burned_fraction)
+        cp = self.cp(temperature_k, cfg, pressure_pa=pressure_pa, burned_fraction=burned_fraction)
         return max(1e-9, cp - self.r_j_per_kg_k)
 
     def density_from_pT(self, pressure_pa: float, temperature_k: float, cfg: SimulationConfig) -> float:
@@ -116,8 +150,6 @@ class GasModel:
             tables = _coolprop_rho_t_tables(cfg.coolprop_fluid)
             if tables is not None:
                 t_grid, rho_grid, p_tab = tables
-                lp = float(np.log(p))
-                lp_c = min(max(lp, _LOG_P_MIN), _LOG_P_MAX)
                 # Invert p_tab on the (T, log rho) grid: find T for given (log rho, log p).
                 # p_tab varies strongly with T at fixed rho, so bisection over the T axis is robust.
                 lo, hi = 0, t_grid.size - 1
@@ -144,9 +176,6 @@ class GasModel:
         return p / (max(1e-9, self.r_j_per_kg_k) * rho)
 
 
-
-
-
 @lru_cache(maxsize=2)
 def _coolprop_module() -> Any | None:
     try:
@@ -155,6 +184,31 @@ def _coolprop_module() -> Any | None:
         return cp
     except Exception:
         return None
+
+
+def _fill_nonpositive(tab: np.ndarray) -> np.ndarray:
+    """Fill non-positive (failed PropsSI) cells with the nearest valid cell.
+
+    A single bad cell used to discard the whole table (return None -> strict
+    mode raised). Filling keeps the table usable; the grid is dense enough
+    that nearest-cell substitution stays well within interpolation error.
+    """
+    out = tab.copy()
+    for i in range(out.shape[0]):
+        row = out[i]
+        valid = np.nonzero(row > 0.0)[0]
+        if valid.size == 0:
+            continue
+        for j in np.nonzero(row <= 0.0)[0]:
+            out[i, j] = row[valid[np.argmin(np.abs(valid - j))]]
+    for j in range(out.shape[1]):
+        col = out[:, j]
+        valid = np.nonzero(col > 0.0)[0]
+        if valid.size == 0:
+            continue
+        for i in np.nonzero(col <= 0.0)[0]:
+            out[i, j] = out[valid[np.argmin(np.abs(valid - i))], j]
+    return out
 
 
 @lru_cache(maxsize=8)
@@ -178,6 +232,8 @@ def _coolprop_tables(
             except Exception:
                 cp_tab[ti, pi] = -1.0
                 cv_tab[ti, pi] = -1.0
+    cp_tab = _fill_nonpositive(cp_tab)
+    cv_tab = _fill_nonpositive(cv_tab)
     if np.any(cp_tab <= 0.0) or np.any(cv_tab <= 0.0):
         return None
     return t_grid, lp_grid, cp_tab, cv_tab
@@ -220,6 +276,30 @@ def _bilinear_lookup(t_grid: np.ndarray, y_grid: np.ndarray, tab: np.ndarray, t:
     return a + fy * (b - a)
 
 
+def _bilinear_lookup_vec(
+    t_grid: np.ndarray, y_grid: np.ndarray, tab: np.ndarray, t: np.ndarray, y: np.ndarray
+) -> np.ndarray:
+    """Vectorized version of _bilinear_lookup (same grid assumptions)."""
+    t = np.asarray(t, dtype=float)
+    y = np.asarray(y, dtype=float)
+    nt = t_grid.size
+    ny = y_grid.size
+    y_step = float(y_grid[1]) - float(y_grid[0])
+    ti = np.clip(((t - float(t_grid[0])) / _T_STEP_K).astype(int), 0, nt - 2)
+    yi = np.clip(((y - float(y_grid[0])) / y_step).astype(int), 0, ny - 2)
+    t0 = t_grid[ti]
+    y0 = y_grid[yi]
+    ft = np.clip((t - t0) / _T_STEP_K, 0.0, 1.0)
+    fy = np.clip((y - y0) / y_step, 0.0, 1.0)
+    q00 = tab[ti, yi]
+    q10 = tab[ti + 1, yi]
+    q01 = tab[ti, yi + 1]
+    q11 = tab[ti + 1, yi + 1]
+    a = q00 + ft * (q10 - q00)
+    b = q01 + ft * (q11 - q01)
+    return a + fy * (b - a)
+
+
 _LOG_RHO_GRID = tuple(float(x) for x in np.linspace(np.log(1e-4), np.log(5.0e2), 80))
 _LOG_RHO_MIN = float(_LOG_RHO_GRID[0])
 _LOG_RHO_MAX = float(_LOG_RHO_GRID[-1])
@@ -244,9 +324,14 @@ def _coolprop_rho_t_tables(
                 p_tab[ti, ri] = float(cp_mod.PropsSI("P", "T", float(t), "Dmass", rho, fluid))
             except Exception:
                 p_tab[ti, ri] = -1.0
+    p_tab = _fill_nonpositive(p_tab)
     if np.any(p_tab <= 0.0):
         return None
     return t_grid, lrho_grid, p_tab
+
+
+_PROPS_CACHE: dict[tuple, dict[str, float]] = {}
+_PROPS_CACHE_MAX = 200_000
 
 
 def _real_gas_props(temperature_k: float, pressure_pa: float | None, cfg: SimulationConfig) -> dict[str, float] | None:
@@ -260,6 +345,12 @@ def _real_gas_props(temperature_k: float, pressure_pa: float | None, cfg: Simula
             if cfg.strict_backends:
                 raise RuntimeError("CoolProp backend requested but module is not available.")
             return None
+        # Cache key is quantized far below the table grid resolution (25 K),
+        # so repeated RK4 sub-evaluations at nearly identical (T, p) are O(1).
+        key = (round(t, 1), round(float(np.log(max(1.0, p))), 3), cfg.coolprop_fluid)
+        hit = _PROPS_CACHE.get(key)
+        if hit is not None:
+            return hit
         t_grid, lp_grid, cp_tab, cv_tab = tables
         t_c = min(max(t, _T_MIN_K), _T_MAX_K)
         lp_c = min(max(float(np.log(max(1.0, p))), _LOG_P_MIN), _LOG_P_MAX)
@@ -267,7 +358,11 @@ def _real_gas_props(temperature_k: float, pressure_pa: float | None, cfg: Simula
         cv = _bilinear_lookup(t_grid, lp_grid, cv_tab, t_c, lp_c)
         if cp <= 0.0 or cv <= 0.0:
             return None
-        return {"cp": cp, "cv": cv, "gamma": cp / cv}
+        props = {"cp": cp, "cv": cv, "gamma": cp / cv}
+        if len(_PROPS_CACHE) >= _PROPS_CACHE_MAX:
+            _PROPS_CACHE.clear()
+        _PROPS_CACHE[key] = props
+        return props
 
     return None
 
@@ -278,7 +373,12 @@ def ignition_delay_seconds_arrhenius(p_pa: float, t_k: float, *, a: float, n: fl
     Uses p in bar to avoid microscopic A values.
     """
     p_bar = max(1e-6, p_pa / 1.0e5)
-    return a * (p_bar ** (-n)) * exp(ea_j_per_mol / (R_UNIVERSAL_J_PER_MOL_K * max(1.0, t_k)))
+    # Clamp the exponent: math.exp overflows above ~709, which used to crash
+    # with OverflowError at very low temperatures (T < ~10 K for typical Ea).
+    # The delay is astronomically large there anyway and lands in the
+    # ignition-delay sanity cap downstream.
+    exponent = min(700.0, ea_j_per_mol / (R_UNIVERSAL_J_PER_MOL_K * max(1.0, t_k)))
+    return a * (p_bar ** (-n)) * exp(exponent)
 
 
 def omega_rad_per_s(rpm: float) -> float:

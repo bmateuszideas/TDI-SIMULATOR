@@ -8,7 +8,6 @@ import numpy as np
 from .models import CombustionConfig, Fuel, InjectionSchedule, SimulationConfig
 from .thermo import ignition_delay_seconds_arrhenius, omega_rad_per_s
 
-
 DEG2RAD = 3.141592653589793 / 180.0
 
 
@@ -103,7 +102,7 @@ def heat_release_rate_dq_dtheta(
     if cfg.hrr_model == "hydraulic_profile":
         if injection_profile is None or runtime.main_soc_rad is None:
             return 0.0
-        
+
         profile_theta_rad, profile_dmdtheta_kg_rad = injection_profile
         if profile_theta_rad.size == 0:
             return 0.0
@@ -113,9 +112,9 @@ def heat_release_rate_dq_dtheta(
 
         # Look up the past injection rate that is now combusting
         source_theta = theta_rad - delay_rad
-        
+
         dm_fuel_dtheta = float(np.interp(source_theta, profile_theta_rad, profile_dmdtheta_kg_rad, left=0.0, right=0.0))
-        
+
         # Main profile: dQ/d(theta) = dm_fuel/d(theta) * LHV * eta_comb.
         # The hydraulic profile covers only the main shot; the pilot shot
         # (default 12% of fuel energy) is still burned as classic Wiebe.
@@ -157,6 +156,8 @@ def heat_release_rate_dq_dtheta(
             m=schedule.wiebe_m_main,
         )
     return dq
+
+
 ...
 
 
@@ -190,6 +191,7 @@ def maybe_arm_combustion(
             cap = float(sim_cfg.combustion.ignition_delay_max_deg)
             if cap > 0.0 and delay_deg > cap:
                 import warnings
+
                 warnings.warn(
                     f"Ignition delay {delay_deg:.1f} deg at SOI {soi_deg:.1f} deg "
                     f"exceeds sanity cap {cap:.1f} deg; clamping "

@@ -22,4 +22,3 @@ class TestN146Map(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-

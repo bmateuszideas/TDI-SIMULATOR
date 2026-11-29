@@ -76,7 +76,12 @@ Po implementacji map sprężarki/turbiny (`virtual_tdi/turbo_map.py`,
 Dodatkowo znaleziono i naprawiono **błąd krytyczny**: `simulate_coupled_turbo`
 nie przekazywał `fuel_mg_per_cycle_per_cyl` ani `injection_profile` do wewnętrznych
 iteracji — każda iteracja turbo liczyła cykl z domyślną dawką 20 mg zamiast
-komendowanej. To unieważnia wszystkie wcześniejsze wyniki `--turbo`.
+komendowanej. To unieważniało wszystkie wcześniejsze wyniki `--turbo`.
+Naprawa obejmuje teraz **oba** warianty (`simulate_coupled_turbo` oraz
+`simulate_coupled_turbo_map` — oba budują wewnętrzny `FullCycleConfig` przez
+wspólny helper przekazujący pełną konfigurację), a test regresyjny
+`tests/test_turbo_coupled.py::test_fuel_dose_is_forwarded` pilnuje, że różne
+dawki dają różne wyniki (issue #26, B1).
 
 Pozostały deficyt rated power (−12.6%): p_intake 1.76 bar (realny ~1.9-2.0),
 q_wall ~13% energii. Kandydaci: kalibracja w_mult/ścian (1.B.2), dokładniejsza

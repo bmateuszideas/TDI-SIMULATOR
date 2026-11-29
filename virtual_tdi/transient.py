@@ -7,9 +7,7 @@ import numpy as np
 
 from .full_cycle import BoundaryConditions, FullCycleConfig, simulate_full_cycle
 from .models import EngineGeometry, Fuel, InjectionSchedule
-from .thermo import omega_rad_per_s
 from .perception import PerceptionConfig, PerceptionLayer
-
 
 RPM2RAD_S = 2.0 * np.pi / 60.0
 RAD_S2RPM = 60.0 / (2.0 * np.pi)
@@ -46,7 +44,8 @@ class BoostPidConfig:
     on boost error (p_intake target vs current) instead of the open-loop
     VNT heuristic in shaft_dynamics_step.
     """
-    kp_er_per_bar: float = 0.8      # ER change per bar of boost error
+
+    kp_er_per_bar: float = 0.8  # ER change per bar of boost error
     ki_er_per_bar_s: float = 0.15
     er_min: float = 1.05
     er_max: float = 2.6
@@ -168,12 +167,12 @@ def run_transient(
     iq_prev = iq
     p_intake_bar = float(cfg.p_intake_start_bar_abs)
     turbo_shaft_rpm = float(cfg.turbo_shaft_rpm_start)
-    perception = (PerceptionLayer(cfg.perception, dt_s=cfg.dt_s, seed=0)
-                  if cfg.perception.enabled else None)
+    perception = PerceptionLayer(cfg.perception, dt_s=cfg.dt_s, seed=0) if cfg.perception.enabled else None
     rpm_perceived = float(cfg.rpm_start)
     turbo_map = None
     if cfg.turbo_shaft_dynamics:
         from .turbo_map import TurboMapModel
+
         turbo_map = TurboMapModel.from_yaml()
     boost_pid = cfg.boost_pid
     boost_err_integral = 0.0
@@ -238,11 +237,10 @@ def run_transient(
         if turbo_map is not None:
             # Faza 2.A.3: physical shaft dynamics from the turbo map.
             from .turbo_map import shaft_dynamics_step
+
             cycles_per_s = max(1e-6, rpm_cycle / 60.0 / 2.0)
-            m_air_kg_s = (float(res.metrics.get("m_air_in_kg_per_cyl", 0.0))
-                          * cycles_per_s * geom.cylinders)
-            m_exh_kg_s = (float(res.metrics.get("m_exhaust_out_kg_per_cyl", 0.0))
-                          * cycles_per_s * geom.cylinders)
+            m_air_kg_s = float(res.metrics.get("m_air_in_kg_per_cyl", 0.0)) * cycles_per_s * geom.cylinders
+            m_exh_kg_s = float(res.metrics.get("m_exhaust_out_kg_per_cyl", 0.0)) * cycles_per_s * geom.cylinders
             vnt_er_command = None
             if boost_pid.enabled:
                 # 2.C.2: PID on boost error commands the VNT expansion ratio.
@@ -250,13 +248,19 @@ def run_transient(
                 # in the direction of the error.
                 p_target_bar_pid = float(cfg.turbo_lag.p_boost_target_bar_abs)
                 boost_err = p_target_bar_pid - p_intake_bar
-                er_unsat = (1.3 + boost_pid.kp_er_per_bar * boost_err
-                            + boost_pid.ki_er_per_bar_s * (boost_err_integral + boost_err * cfg.dt_s))
-                if not ((er_unsat > boost_pid.er_max and boost_err > 0.0)
-                        or (er_unsat < boost_pid.er_min and boost_err < 0.0)):
+                er_unsat = (
+                    1.3
+                    + boost_pid.kp_er_per_bar * boost_err
+                    + boost_pid.ki_er_per_bar_s * (boost_err_integral + boost_err * cfg.dt_s)
+                )
+                if not (
+                    (er_unsat > boost_pid.er_max and boost_err > 0.0)
+                    or (er_unsat < boost_pid.er_min and boost_err < 0.0)
+                ):
                     boost_err_integral += boost_err * cfg.dt_s
-                vnt_er_command = (1.3 + boost_pid.kp_er_per_bar * boost_err
-                                  + boost_pid.ki_er_per_bar_s * boost_err_integral)
+                vnt_er_command = (
+                    1.3 + boost_pid.kp_er_per_bar * boost_err + boost_pid.ki_er_per_bar_s * boost_err_integral
+                )
                 vnt_er_command = float(min(max(vnt_er_command, boost_pid.er_min), boost_pid.er_max))
             turbo_shaft_rpm, pr_new = shaft_dynamics_step(
                 turbo_map,
@@ -309,4 +313,3 @@ def run_transient(
         iq_prev = iq
 
     return TransientResult(samples=samples, cycle_history=cycle_history)
-

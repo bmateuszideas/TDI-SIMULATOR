@@ -2,25 +2,20 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-import re
+from typing import Any
 
 import numpy as np
 
-
-_FLOAT_RE = re.compile(r"[-+]?\d+(?:[.,]\d+)?")
-
-
-def _parse_float_any(s: str) -> float:
-    m = _FLOAT_RE.search(s)
-    if not m:
-        raise ValueError(f"Cannot parse float from: {s!r}")
-    return float(m.group(0).replace(",", "."))
+from .map_grid import bilinear as _bilinear
+from .map_grid import parse_float_any as _parse_float_any
 
 
 def _read_csv_rows(path: Path) -> list[list[str]]:
     import csv
 
-    return list(csv.reader(path.read_text(encoding="utf-8", errors="replace").splitlines(), delimiter=",", quotechar='"'))
+    return list(
+        csv.reader(path.read_text(encoding="utf-8", errors="replace").splitlines(), delimiter=",", quotechar='"')
+    )
 
 
 @dataclass(frozen=True)
@@ -159,6 +154,7 @@ class BoostTargetMap2D:
         # sanity warning for future obviously-broken exports.
         iq_axis = raw_axis
         import warnings
+
         bad = iq_axis[iq_axis > 60.0]
         if bad.size:
             warnings.warn(
@@ -204,27 +200,52 @@ class BoostTargetMap2D:
         return float(_bilinear(self.rpm_axis, self.iq_axis_mg_per_str, self.map_mbar_abs, rpm, iq_mg_per_str))
 
 
-def _bilinear(x_axis: np.ndarray, y_axis: np.ndarray, grid: np.ndarray, x: float, y: float) -> float:
-    x_c = float(np.clip(x, float(x_axis[0]), float(x_axis[-1])))
-    y_c = float(np.clip(y, float(y_axis[0]), float(y_axis[-1])))
+def derive_ecu_limits(
+    *,
+    rpm: float,
+    iq_cmd: float,
+    egr_map: "EGRMafTargetMap2D | None" = None,
+    smoke_map: "SmokeLimiterMap2D | None" = None,
+    boost_map: "BoostTargetMap2D | None" = None,
+    maf_underread_frac: float = 0.0,
+    limit: bool = False,
+) -> dict[str, Any]:
+    """Shared ECU derivation used by both the CLI and the dataset generator.
 
-    xi = int(np.clip(np.searchsorted(x_axis, x_c, side="right") - 1, 0, len(x_axis) - 2))
-    yi = int(np.clip(np.searchsorted(y_axis, y_c, side="right") - 1, 0, len(y_axis) - 2))
+    EGR map -> MAF target; optional MAF-underread fault injection scales the
+    perceived airflow; smoke limiter caps IQ when `limit` is on (two-pass
+    fixed point: MAF is recomputed at the capped IQ and the smoke limit is
+    re-applied); BOOST map gives the target manifold pressure.
+    """
+    maf = 850.0
+    if egr_map is not None:
+        maf = float(egr_map.maf_target(rpm, float(iq_cmd)))
+    if maf_underread_frac > 0.0:
+        # Fault injection: the G70 sensor underreads; the ECU smoke-limits
+        # the IQ on the wrong (low) airflow (docs/DIAGNOSTYKA_VCDS.md).
+        maf = maf * max(0.0, 1.0 - float(maf_underread_frac))
 
-    x0 = float(x_axis[xi])
-    x1 = float(x_axis[xi + 1])
-    y0 = float(y_axis[yi])
-    y1 = float(y_axis[yi + 1])
+    smoke_iq_max = None
+    if smoke_map is not None:
+        smoke_iq_max = float(smoke_map.iq_max(rpm, float(maf)))
 
-    q00 = float(grid[xi, yi])
-    q10 = float(grid[xi + 1, yi])
-    q01 = float(grid[xi, yi + 1])
-    q11 = float(grid[xi + 1, yi + 1])
+    iq_eff = float(iq_cmd)
+    if limit and smoke_iq_max is not None:
+        iq_eff = min(iq_eff, smoke_iq_max)
+        if egr_map is not None:
+            maf = float(egr_map.maf_target(rpm, iq_eff))
+        if smoke_map is not None:
+            smoke_iq_max = float(smoke_map.iq_max(rpm, float(maf)))
+        iq_eff = min(iq_eff, smoke_iq_max)
 
-    tx = 0.0 if x1 == x0 else (x_c - x0) / (x1 - x0)
-    ty = 0.0 if y1 == y0 else (y_c - y0) / (y1 - y0)
+    boost_target_mbar = None
+    if boost_map is not None:
+        boost_target_mbar = float(boost_map.map_target_mbar(rpm, iq_eff))
 
-    a = q00 * (1.0 - tx) + q10 * tx
-    b = q01 * (1.0 - tx) + q11 * tx
-    return a * (1.0 - ty) + b * ty
-
+    return {
+        "iq_cmd_mg_per_stroke": float(iq_cmd),
+        "iq_eff_mg_per_stroke": float(iq_eff),
+        "maf_target_mg_per_stroke": float(maf),
+        "smoke_iq_max_mg_per_stroke": smoke_iq_max,
+        "boost_target_mbar_abs": boost_target_mbar,
+    }

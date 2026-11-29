@@ -39,5 +39,6 @@ class TestBackendFallbacks(unittest.TestCase):
         g = GasModel().gamma(600.0, cfg, pressure_pa=1.0e5)
         self.assertGreater(g, 1.0)
 
+
 if __name__ == "__main__":
     unittest.main()
